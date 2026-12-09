@@ -479,7 +479,7 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
             quantity: q.quantity,
             purchasePrice: q.purchasePrice,
             delivery: q.delivery,
-            marginPercent: params.marginPercent,
+            marginPercent: q.marginPercent ?? params.marginPercent,
           },
           params,
           regression,
@@ -496,6 +496,18 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
   const totalUsd = useMemo(
     () => computedQuotes.reduce((s, x) => s + x.result.saleUsdValue, 0),
     [computedQuotes],
+  );
+  const totalMarginMillion = useMemo(
+    () => computedQuotes.reduce((s, x) => s + x.result.marginValue, 0),
+    [computedQuotes],
+  );
+  const totalMarginUsd = useMemo(
+    () => (totalMarginMillion * 1_000_000) / Math.max(1, safe(params.exchangeRate)),
+    [totalMarginMillion, params.exchangeRate],
+  );
+  const hasCustomQuoteMargins = useMemo(
+    () => quotes.some((q) => q.marginPercent !== undefined && q.marginPercent !== params.marginPercent),
+    [quotes, params.marginPercent],
   );
 
   const handleResetDefaults = () => {
@@ -520,6 +532,7 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
       delivery: row.delivery || params.deliveryTerm,
       sellingPriceVnd: row.result.saleNoVatVndKg,
       sellingPriceUsd: row.result.saleNoVatUsdKg,
+      marginPercent: row.marginPercent,
     };
     setQuotes((old) => [...old, newQuote]);
     setTab('quote');
@@ -539,6 +552,7 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
     purchasePrice: number,
     delivery: DeliveryTerm,
     res: ExternalCostingResult,
+    rowMarginPercent?: number,
   ) => {
     if (!onSaveRowToFirestore) return;
     setSavingRowKey(rowKey);
@@ -552,6 +566,7 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
       const inboundFeePerKg = Math.max(0, landedPerKg - Math.round(purchasePrice));
       const preTaxPrice = Math.round(res.saleNoVatVndKg || res.saleVndKg * (1 - params.vat / 100));
       const vatPrice = Math.round(res.domesticSaleWithVat || preTaxPrice * (1 + params.vat / 100));
+      const effectiveMargin = rowMarginPercent ?? params.marginPercent;
 
       await onSaveRowToFirestore({
         title: title.trim() || (lang === 'vi' ? 'Hàng xá nhập NCC ngoài' : 'External Bulk Item'),
@@ -560,11 +575,11 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
         externalInboundFeeVnd: inboundFeePerKg,
         wastePercent: Math.min(99, Math.max(0, Number(params.handlingPercent) || 0)),
         vatPercent: Math.min(50, Math.max(0, Number(params.vat) || 0)),
-        targetMarginPercent: Math.min(99, Math.max(0, Number(params.marginPercent) || 0)),
+        targetMarginPercent: Math.min(99, Math.max(0, Number(effectiveMargin) || 0)),
         totalProductionCostVnd: Math.max(0, landedPerKg),
         suggestedPreTaxPriceVnd: Math.max(0, preTaxPrice),
         suggestedVatPriceVnd: Math.max(0, vatPrice),
-        notes: `Excel NCC | SL: ${quantity} kg | ${delivery} | Chưa VAT: ${money(res.saleNoVatVndKg)} đ ($${res.saleNoVatUsdKg.toFixed(2)}) | XK: ${money(res.saleVndKg)} đ ($${res.saleUsdKg.toFixed(2)}) | Tỷ giá: ${params.exchangeRate}`,
+        notes: `Excel NCC | SL: ${quantity} kg | ${delivery} | LN trước thuế: ${effectiveMargin}% | Chưa VAT: ${money(res.saleNoVatVndKg)} đ ($${res.saleNoVatUsdKg.toFixed(2)}) | XK: ${money(res.saleVndKg)} đ ($${res.saleUsdKg.toFixed(2)}) | Tỷ giá: ${params.exchangeRate}`,
       });
       setStatusMessage(
         lang === 'vi'
@@ -614,11 +629,49 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
         {
           productId: '',
           productName: productTitle,
+          packagingSpec: lang === 'vi' ? 'Hàng xá · Thùng 10kg' : 'Bulk · 10kg carton',
           quantityKg: qty,
           unitSellPrice,
           unitCostPrice,
         },
       ],
+    });
+  };
+
+  const pushAllQuotesToSales = (useCurrency: 'VND' | 'USD') => {
+    if (!onSendToSales || computedQuotes.length === 0) return;
+    const exRate = Math.max(1, safe(params.exchangeRate));
+    const firstMarket = computedQuotes.find((q) => q.market && q.market !== 'LTT')?.market || '';
+    onSendToSales({
+      customerName: firstMarket,
+      contactInfo: '',
+      customerType: useCurrency === 'USD' ? 'export' : 'domestic_wholesale',
+      currency: useCurrency,
+      exchangeRate: exRate,
+      notes: `${
+        lang === 'vi' ? 'Nhập từ Bảng tính Excel Bảng 2' : 'Imported from External Supplier Workbook'
+      } (${computedQuotes.length} ${lang === 'vi' ? 'mặt hàng' : 'items'})`,
+      items: computedQuotes.slice(0, 30).map((q) => {
+        const qty = Math.max(1, safe(q.quantity));
+        const landedVndKg =
+          qty > 0 ? Math.round((q.result.costIncludingFinance * 1_000_000) / qty) : 0;
+        const unitSellPrice =
+          useCurrency === 'USD'
+            ? Number(q.result.saleUsdKg.toFixed(2))
+            : Math.round(q.result.saleNoVatVndKg);
+        const unitCostPrice =
+          useCurrency === 'USD'
+            ? Number((landedVndKg / exRate).toFixed(2))
+            : landedVndKg;
+        return {
+          productId: '',
+          productName: q.product || (lang === 'vi' ? 'Sản phẩm' : 'Product'),
+          packagingSpec: lang === 'vi' ? 'Hàng xá · Thùng 10kg' : 'Bulk · 10kg carton',
+          quantityKg: qty,
+          unitSellPrice,
+          unitCostPrice,
+        };
+      }),
     });
   };
 
@@ -1024,7 +1077,7 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
       {tab === 'quote' && (
         <section className="space-y-5">
           {/* KPIs */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white border border-[#E2E6DF] rounded-xl p-4">
               <div className="text-xs font-medium text-[#5A6B5C]">
                 {lang === 'vi' ? 'Tổng khối lượng báo giá' : 'Total Quotation Volume'}
@@ -1039,6 +1092,19 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
               </div>
               <div className="font-display text-2xl font-bold font-mono-num text-[#315C32] mt-1">
                 ${money(totalUsd)} USD
+              </div>
+            </div>
+            <div className="bg-white border border-[#8DBF45]/50 rounded-xl p-4">
+              <div className="text-xs font-semibold text-[#315C32]">
+                {lang === 'vi'
+                  ? 'Lợi nhuận trước thuế dự tính'
+                  : 'Est. Pre-tax Profit (Margin)'}
+              </div>
+              <div className="font-display text-2xl font-bold font-mono-num text-[#315C32] mt-1">
+                {money(totalMarginMillion)} {lang === 'vi' ? 'tr' : 'M'}
+              </div>
+              <div className="text-[11px] font-mono-num text-[#5A6B5C] mt-0.5">
+                ≈ ${money(totalMarginUsd)} USD
               </div>
             </div>
             <div className="bg-white border border-[#E2E6DF] rounded-xl p-4">
@@ -1062,8 +1128,8 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
                 </h4>
                 <p className="text-xs text-[#5A6B5C] mt-0.5">
                   {lang === 'vi'
-                    ? 'Dữ liệu khối lượng và giá nhập lấy từ vùng trích xuất báo giá trong file Excel (dòng 86–94). Có thể chỉnh sửa trước khi xuất báo giá.'
-                    : 'Quantities & purchase prices imported from Excel rows 86–94. Editable before exporting.'}
+                    ? 'Dữ liệu khối lượng và giá nhập lấy từ file Excel. Chỉnh sửa % lợi nhuận trước thuế mặc định hoặc riêng từng dòng để tính giá bán ngay.'
+                    : 'Quantities & purchase prices from Excel. Adjust default or per-row pre-tax margin (%) to recalculate selling prices live.'}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -1097,24 +1163,35 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
                         'Số lượng kg',
                         'Giá nhập chưa VAT VND/kg',
                         'Điều kiện',
+                        'Lợi nhuận trước thuế (%)',
+                        'Lợi nhuận trước thuế (VND/kg)',
                         'Giá bán chưa VAT (VND/kg)',
                         'Giá bán chưa VAT (USD/kg)',
                         'Giá bán xuất khẩu (VND/kg)',
                         'Giá bán xuất khẩu (USD/kg)',
                         'Giá trị đơn XK (USD)',
                       ],
-                      ...computedQuotes.map((x) => [
-                        x.market,
-                        x.product,
-                        x.quantity,
-                        x.purchasePrice,
-                        x.delivery,
-                        x.result.saleNoVatVndKg,
-                        x.result.saleNoVatUsdKg,
-                        x.result.saleVndKg,
-                        x.result.saleUsdKg,
-                        x.result.saleUsdValue,
-                      ]),
+                      ...computedQuotes.map((x) => {
+                        const rowMarginPct = x.marginPercent ?? params.marginPercent;
+                        const rowMarginVndKg =
+                          x.quantity > 0
+                            ? (x.result.marginValue * 1_000_000) / x.quantity
+                            : 0;
+                        return [
+                          x.market,
+                          x.product,
+                          x.quantity,
+                          x.purchasePrice,
+                          x.delivery,
+                          rowMarginPct,
+                          rowMarginVndKg,
+                          x.result.saleNoVatVndKg,
+                          x.result.saleNoVatUsdKg,
+                          x.result.saleVndKg,
+                          x.result.saleUsdKg,
+                          x.result.saleUsdValue,
+                        ];
+                      }),
                     ])
                   }
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E6DF] bg-white text-xs font-semibold text-[#172318] hover:border-[#315C32] cursor-pointer"
@@ -1122,11 +1199,76 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
                   <Download className="w-3.5 h-3.5" />
                   <span>{lang === 'vi' ? 'Xuất báo giá CSV' : 'Export Quote CSV'}</span>
                 </button>
+                {onSendToSales && computedQuotes.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => pushAllQuotesToSales('VND')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#315C32] bg-[#EEF6E2] text-[#315C32] hover:bg-[#315C32] hover:text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Gửi sang Sales (VNĐ)' : 'Send All (VND)'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => pushAllQuotesToSales('USD')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#315C32] text-white hover:bg-[#244625] text-xs font-semibold cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Gửi sang Sales (USD)' : 'Send All (USD)'}</span>
+                    </button>
+                  </>
+                )}
               </div>
             </div>
 
+            {/* Quick Pre-Tax Margin Control Bar */}
+            <div className="bg-[#FAFBF9] border border-[#E2E6DF] rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="text-xs font-semibold text-[#172318]">
+                  {lang === 'vi'
+                    ? 'Lợi nhuận trước thuế mặc định (%):'
+                    : 'Default Pre-tax Profit (%):'}
+                </label>
+                <div className="inline-flex items-center border border-[#E2E6DF] rounded-lg bg-white focus-within:border-[#315C32] overflow-hidden">
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    value={params.marginPercent}
+                    onChange={(e) => setParam('marginPercent', Number(e.target.value))}
+                    className="w-20 px-2.5 py-1.5 text-xs font-mono-num font-bold text-[#315C32] text-right focus:outline-none bg-transparent"
+                  />
+                  <span className="px-2 py-1.5 text-xs font-semibold text-[#5A6B5C] bg-[#FAFBF9] border-l border-[#E2E6DF]">
+                    %
+                  </span>
+                </div>
+                <span className="text-[11px] text-[#5A6B5C]">
+                  {lang === 'vi'
+                    ? 'Có thể nhập % lợi nhuận trước thuế riêng cho từng dòng trong bảng bên dưới.'
+                    : 'Or override % pre-tax profit directly on individual rows below.'}
+                </span>
+              </div>
+              {hasCustomQuoteMargins && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setQuotes((old) => old.map((q) => ({ ...q, marginPercent: undefined })))
+                  }
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#315C32]/40 bg-white text-[#315C32] hover:bg-[#EEF6E2] text-xs font-semibold cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>
+                    {lang === 'vi'
+                      ? `Áp dụng ${params.marginPercent}% cho tất cả dòng`
+                      : `Apply ${params.marginPercent}% to all rows`}
+                  </span>
+                </button>
+              )}
+            </div>
+
             <div className="overflow-x-auto border border-[#E2E6DF] rounded-xl">
-              <table className="w-full min-w-[1220px] text-xs border-collapse">
+              <table className="w-full min-w-[1380px] text-xs border-collapse">
                 <thead>
                   <tr className="bg-[#EEF6E2]/70 text-[#172318] border-b border-[#E2E6DF]">
                     <th className="py-2.5 px-2.5 text-left font-semibold">
@@ -1143,6 +1285,12 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
                     </th>
                     <th className="py-2.5 px-2.5 text-left font-semibold">
                       {lang === 'vi' ? 'Giao hàng' : 'Delivery'}
+                    </th>
+                    <th className="py-2.5 px-2.5 text-right font-semibold bg-[#EEF6E2] text-[#244625]">
+                      {lang === 'vi' ? 'LN trước thuế (%)' : 'Pre-tax Profit (%)'}
+                    </th>
+                    <th className="py-2.5 px-2.5 text-right font-semibold">
+                      {lang === 'vi' ? 'LN trước thuế (VND/kg)' : 'Profit (VND/kg)'}
                     </th>
                     <th className="py-2.5 px-2.5 text-right font-semibold">
                       {lang === 'vi' ? 'Giá bán chưa VAT (VND/kg)' : 'Sell Excl. VAT (VND/kg)'}
@@ -1167,6 +1315,11 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
                 <tbody className="divide-y divide-[#E2E6DF]">
                   {computedQuotes.map((x, i) => {
                     const rowKey = `quote-${i}`;
+                    const effectiveMargin = x.marginPercent ?? params.marginPercent;
+                    const isCustomMargin =
+                      x.marginPercent !== undefined && x.marginPercent !== params.marginPercent;
+                    const profitPerKg =
+                      x.quantity > 0 ? (x.result.marginValue * 1_000_000) / x.quantity : 0;
                     return (
                       <tr
                         key={i}
@@ -1222,6 +1375,32 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
                             <option value="EXW">EXW</option>
                             <option value="FOB">FOB</option>
                           </select>
+                        </td>
+                        <td className="p-2 min-w-[105px] bg-[#EEF6E2]/25">
+                          <div className="flex items-center border border-[#E2E6DF] rounded-md bg-white focus-within:border-[#315C32] overflow-hidden">
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.5"
+                              value={effectiveMargin}
+                              onChange={(e) =>
+                                updateQuote(
+                                  i,
+                                  'marginPercent',
+                                  e.target.value === '' ? 0 : Number(e.target.value),
+                                )
+                              }
+                              className={`w-full min-w-0 px-2 py-1.5 text-xs text-right font-mono-num focus:outline-none bg-transparent ${
+                                isCustomMargin ? 'font-bold text-[#315C32]' : 'text-[#172318]'
+                              }`}
+                            />
+                            <span className="px-1.5 text-[11px] text-[#5A6B5C] bg-[#FAFBF9] border-l border-[#E2E6DF] py-1.5">
+                              %
+                            </span>
+                          </div>
+                        </td>
+                        <td className="p-2 text-right font-mono-num font-medium text-[#315C32] whitespace-nowrap">
+                          {x.quantity > 0 ? money(profitPerKg) : '—'}
                         </td>
                         <td className="p-2 text-right font-mono-num font-semibold text-[#172318] whitespace-nowrap">
                           {money(x.result.saleNoVatVndKg)}
@@ -1280,6 +1459,7 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
                                     x.purchasePrice,
                                     x.delivery || params.deliveryTerm,
                                     x.result,
+                                    effectiveMargin,
                                   )
                                 }
                                 className="p-1.5 rounded-md border border-[#E2E6DF] text-[#315C32] hover:bg-[#EEF6E2] disabled:opacity-50 cursor-pointer"
@@ -1487,7 +1667,7 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
                         {money(x.result.financeCost)}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono-num text-[#315C32]">
-                        {money(x.result.marginValue)}
+                        {money(x.result.marginValue)} ({(x.marginPercent ?? params.marginPercent).toFixed(1)}%)
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono-num font-bold text-[#172318]">
                         {money(x.result.saleUsdValue)}
@@ -1944,3 +2124,65 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
     </div>
   );
 };
+
+export interface ExternalFormulaQuoteItem {
+  key: string;
+  productName: string;
+  market: string;
+  quantityKg: number;
+  costVndKg: number;
+  sellNoVatVndKg: number;
+  sellExportUsdKg: number;
+  packagingSpec: string;
+}
+
+export function getExternalFormulaItemsFromStorage(): ExternalFormulaQuoteItem[] {
+  const state = loadInitialWorkbook();
+  const reg = powerRegression(state.params.shippingByValue, 'value', 'percent');
+  const results: ExternalFormulaQuoteItem[] = [];
+
+  state.quotes.forEach((q, idx) => {
+    if (!q.product) return;
+    const res = calculate(
+      {
+        quantity: q.quantity,
+        purchasePrice: q.purchasePrice,
+        delivery: q.delivery,
+        marginPercent: q.marginPercent ?? state.params.marginPercent,
+      },
+      state.params,
+      reg,
+    );
+    const qty = Math.max(1, safe(q.quantity));
+    const costVndKg = qty > 0 ? Math.round((res.costIncludingFinance * 1_000_000) / qty) : 0;
+    results.push({
+      key: `quote_${idx}`,
+      productName: q.product,
+      market: q.market || '',
+      quantityKg: qty,
+      costVndKg,
+      sellNoVatVndKg: Math.round(res.saleNoVatVndKg),
+      sellExportUsdKg: Number(res.saleUsdKg.toFixed(2)),
+      packagingSpec: 'Hàng xá · Thùng 10kg',
+    });
+  });
+
+  state.suppliers.forEach((s) => {
+    if (!s.product || !s.purchasePrice) return;
+    const res = calculate(s, state.params, reg);
+    const qty = Math.max(1, safe(s.quantity || 500));
+    const costVndKg = qty > 0 ? Math.round((res.costIncludingFinance * 1_000_000) / qty) : 0;
+    results.push({
+      key: `sup_${s.id}`,
+      productName: `${s.product}${s.supplier ? ` (${s.supplier})` : ''}`,
+      market: s.market || s.supplier || '',
+      quantityKg: qty,
+      costVndKg,
+      sellNoVatVndKg: Math.round(res.saleNoVatVndKg),
+      sellExportUsdKg: Number(res.saleUsdKg.toFixed(2)),
+      packagingSpec: 'Hàng xá · Thùng 10kg',
+    });
+  });
+
+  return results;
+}

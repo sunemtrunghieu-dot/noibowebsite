@@ -25,6 +25,8 @@ import {
   type SalesQuoteItem,
   type SalesQuoteStatus,
 } from '../../types';
+import { getExternalFormulaItemsFromStorage } from './ExternalSupplierCostingPanel';
+import { getInHouseFormulaItemsFromStorage } from './InHouseCostingPanel';
 
 const STATUS_LABELS: Record<SalesQuoteStatus, { vi: string; en: string; cls: string }> = {
   draft: { vi: 'Nháp', en: 'Draft', cls: 'text-[#5A6B5C]' },
@@ -32,6 +34,19 @@ const STATUS_LABELS: Record<SalesQuoteStatus, { vi: string; en: string; cls: str
   confirmed: { vi: 'Đã chốt đơn', en: 'Confirmed', cls: 'text-[#315C32]' },
   cancelled: { vi: 'Đã hủy', en: 'Cancelled', cls: 'text-red-700' },
 };
+
+const PACKAGING_SPEC_PRESETS = [
+  { vi: 'Hàng xá · Thùng 10kg', en: 'Bulk · 10kg carton' },
+  { vi: 'Hàng xá · Thùng 5kg', en: 'Bulk · 5kg carton' },
+  { vi: 'Hàng xá · Bao 20kg', en: 'Bulk · 20kg bag' },
+  { vi: 'Túi 100g', en: '100g pouch' },
+  { vi: 'Túi 150g', en: '150g pouch' },
+  { vi: 'Túi 200g', en: '200g pouch' },
+  { vi: 'Túi 250g', en: '250g pouch' },
+  { vi: 'Túi 500g', en: '500g pouch' },
+  { vi: 'Túi 1kg', en: '1kg pouch' },
+  { vi: 'Hộp quà 500g', en: '500g gift box' },
+];
 
 export interface SalesQuoteDraftInput {
   customerName: string;
@@ -83,6 +98,15 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
 
   // Printable Preview Modal
   const [previewQuote, setPreviewQuote] = useState<SalesQuote | null>(null);
+
+  const externalFormulaItems = useMemo(
+    () => (modalOpen ? getExternalFormulaItemsFromStorage() : []),
+    [modalOpen],
+  );
+  const inHouseFormulaItems = useMemo(
+    () => (modalOpen ? getInHouseFormulaItemsFromStorage() : []),
+    [modalOpen],
+  );
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -162,7 +186,11 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
       setContactInfo(q.contactInfo);
       setCurrency(q.currency);
       setExchangeRate(q.exchangeRate || 25400);
-      setItems(q.items.length > 0 ? q.items : [{ productId: '', productName: '', quantityKg: 100, unitSellPrice: 0, unitCostPrice: 0 }]);
+      setItems(
+        q.items.length > 0
+          ? q.items.map((it) => ({ ...it, packagingSpec: it.packagingSpec || '' }))
+          : [{ productId: '', productName: '', packagingSpec: '', quantityKg: 100, unitSellPrice: 0, unitCostPrice: 0 }],
+      );
       setDiscountAmount(q.discountAmount || 0);
       setShippingFee(q.shippingFee || 0);
       setStatus(q.status);
@@ -185,6 +213,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
         {
           productId: firstProd?.id || '',
           productName: firstProd?.name || '',
+          packagingSpec: firstProd?.packagingSpec || '',
           quantityKg: 100,
           unitSellPrice: firstPr?.wholesaleTier1Vnd || 0,
           unitCostPrice: firstPr?.costPriceVnd || 0,
@@ -214,7 +243,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
     setCurrency(nextCurr);
     setExchangeRate(nextRate);
     if (initialDraft.items && initialDraft.items.length > 0) {
-      setItems(initialDraft.items);
+      setItems(initialDraft.items.map((it) => ({ ...it, packagingSpec: it.packagingSpec || '' })));
     } else {
       const hint = (initialDraft.requestedProductsHint || '').toLowerCase();
       const matched =
@@ -237,6 +266,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
             return {
               productId: p.id,
               productName: p.name,
+              packagingSpec: p.packagingSpec || '',
               quantityKg: Math.round(qty / picks.length),
               unitSellPrice:
                 nextCurr === 'USD' ? pr?.exportFobUsd || 0 : pr?.wholesaleTier1Vnd || 0,
@@ -252,6 +282,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
           {
             productId: '',
             productName: initialDraft.requestedProductsHint || '',
+            packagingSpec: '',
             quantityKg: qty,
             unitSellPrice: 0,
             unitCostPrice: 0,
@@ -326,32 +357,72 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
     updateItem(idx, { unitSellPrice, unitCostPrice });
   };
 
-  const handleImportCostingSheet = (sheetId: string) => {
-    const sheet = costingSheets.find((s) => s.id === sheetId);
-    if (!sheet) return;
+  const handleImportCostingSheet = (optionValue: string) => {
+    if (!optionValue) return;
     const rate = Math.max(1, Number(exchangeRate) || 25400);
-    const linkedProd = sheet.productId ? products.find((p) => p.id === sheet.productId) : undefined;
-    const unitSellPrice =
-      currency === 'USD'
-        ? Number((sheet.suggestedPreTaxPriceVnd / rate).toFixed(2))
-        : Math.round(sheet.suggestedPreTaxPriceVnd);
-    const unitCostPrice =
-      currency === 'USD'
-        ? Number((sheet.totalProductionCostVnd / rate).toFixed(2))
-        : Math.round(sheet.totalProductionCostVnd);
+    let newItem: SalesQuoteItem | null = null;
 
-    const newItem: SalesQuoteItem = {
-      productId: linkedProd?.id || '',
-      productName: linkedProd?.name || sheet.title,
-      quantityKg: 100,
-      unitSellPrice,
-      unitCostPrice,
-    };
+    if (optionValue.startsWith('sheet:')) {
+      const sheetId = optionValue.slice(6);
+      const sheet = costingSheets.find((s) => s.id === sheetId);
+      if (sheet) {
+        const linkedProd = sheet.productId ? products.find((p) => p.id === sheet.productId) : undefined;
+        newItem = {
+          productId: linkedProd?.id || '',
+          productName: linkedProd?.name || sheet.title,
+          packagingSpec: linkedProd?.packagingSpec || '',
+          quantityKg: 100,
+          unitSellPrice:
+            currency === 'USD'
+              ? Number((sheet.suggestedPreTaxPriceVnd / rate).toFixed(2))
+              : Math.round(sheet.suggestedPreTaxPriceVnd),
+          unitCostPrice:
+            currency === 'USD'
+              ? Number((sheet.totalProductionCostVnd / rate).toFixed(2))
+              : Math.round(sheet.totalProductionCostVnd),
+        };
+      }
+    } else if (optionValue.startsWith('ext:')) {
+      const key = optionValue.slice(4);
+      const ext = externalFormulaItems.find((x) => x.key === key);
+      if (ext) {
+        newItem = {
+          productId: '',
+          productName: ext.productName,
+          packagingSpec: ext.packagingSpec,
+          quantityKg: ext.quantityKg || 100,
+          unitSellPrice:
+            currency === 'USD' ? ext.sellExportUsdKg : ext.sellNoVatVndKg,
+          unitCostPrice:
+            currency === 'USD'
+              ? Number((ext.costVndKg / rate).toFixed(2))
+              : ext.costVndKg,
+        };
+      }
+    } else if (optionValue.startsWith('inhouse:')) {
+      const id = optionValue.slice(8);
+      const inh = inHouseFormulaItems.find((x) => x.id === id);
+      if (inh) {
+        newItem = {
+          productId: '',
+          productName: inh.productName,
+          packagingSpec: inh.packagingSpec,
+          quantityKg: 100,
+          unitSellPrice:
+            currency === 'USD' ? inh.sellPerKgUsd : inh.sellPerKgVnd,
+          unitCostPrice:
+            currency === 'USD'
+              ? Number((inh.costPerKgVnd / rate).toFixed(2))
+              : inh.costPerKgVnd,
+        };
+      }
+    }
 
+    if (!newItem) return;
     setItems((prev) => {
       const onlyPlaceholder =
         prev.length === 1 && prev[0].unitSellPrice === 0 && prev[0].unitCostPrice === 0;
-      return onlyPlaceholder ? [newItem] : [...prev.slice(0, 29), newItem];
+      return onlyPlaceholder ? [newItem!] : [...prev.slice(0, 29), newItem!];
     });
     setSelectedCostingId('');
   };
@@ -376,6 +447,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
     updateItem(idx, {
       productId: p.id,
       productName: p.name,
+      packagingSpec: p.packagingSpec || items[idx]?.packagingSpec || '',
       unitSellPrice: sellPrice,
       unitCostPrice: costPrice,
     });
@@ -389,6 +461,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
       const sanitizedItems = items.slice(0, 30).map((it) => ({
         productId: (it.productId || '').slice(0, 128),
         productName: (it.productName || 'Sản phẩm').slice(0, 160),
+        packagingSpec: (it.packagingSpec || '').trim().slice(0, 120),
         quantityKg: Math.max(0, Number(it.quantityKg) || 0),
         unitSellPrice: Math.max(0, Number(it.unitSellPrice) || 0),
         unitCostPrice: Math.max(0, Number(it.unitCostPrice) || 0),
@@ -759,7 +832,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
       {/* Create/Edit Quotation Modal */}
       {modalOpen && (
         <div className="no-print fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#E2E6DF] rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5">
+          <div className="bg-white border border-[#E2E6DF] rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5">
             <div className="flex items-center justify-between border-b border-[#E2E6DF] pb-4">
               <h3 className="font-display text-lg font-bold text-[#172318]">
                 {editing
@@ -914,31 +987,54 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
                     {lang === 'vi' ? 'Chi tiết sản phẩm báo giá' : 'Quotation Line Items'}
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
-                    {costingSheets.length > 0 && items.length < 30 && (
-                      <select
-                        value={selectedCostingId}
-                        onChange={(e) => handleImportCostingSheet(e.target.value)}
-                        className="px-2.5 py-1 text-xs border border-[#315C32]/40 bg-[#EEF6E2]/60 text-[#315C32] font-semibold rounded-md focus:outline-none cursor-pointer max-w-[260px]"
-                      >
-                        <option value="">
-                          {lang === 'vi'
-                            ? '+ Lấy từ Bảng tính giá thành...'
-                            : '+ Import from Costing Sheet...'}
-                        </option>
-                        {costingSheets.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.title} · {formatVnd(s.suggestedPreTaxPriceVnd, lang)}
+                    {(costingSheets.length > 0 || externalFormulaItems.length > 0 || inHouseFormulaItems.length > 0) &&
+                      items.length < 30 && (
+                        <select
+                          value={selectedCostingId}
+                          onChange={(e) => handleImportCostingSheet(e.target.value)}
+                          className="px-2.5 py-1 text-xs border border-[#315C32]/40 bg-[#EEF6E2]/60 text-[#315C32] font-semibold rounded-md focus:outline-none cursor-pointer max-w-[290px]"
+                        >
+                          <option value="">
+                            {lang === 'vi'
+                              ? '+ Lấy từ công thức Tính giá thành...'
+                              : '+ Import from Costing Formulas...'}
                           </option>
-                        ))}
-                      </select>
-                    )}
+                          {costingSheets.length > 0 && (
+                            <optgroup label={lang === 'vi' ? 'Bảng tính đã lưu' : 'Saved Costing Sheets'}>
+                              {costingSheets.map((s) => (
+                                <option key={s.id} value={`sheet:${s.id}`}>
+                                  {s.title} · {formatVnd(s.suggestedPreTaxPriceVnd, lang)}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          {externalFormulaItems.length > 0 && (
+                            <optgroup label={lang === 'vi' ? 'Công thức Bảng 2 (Hàng xá NCC ngoài)' : 'Sheet 2 Formulas (External Bulk)'}>
+                              {externalFormulaItems.map((ext) => (
+                                <option key={ext.key} value={`ext:${ext.key}`}>
+                                  {ext.productName} · {formatVnd(ext.sellNoVatVndKg, lang)}/kg (${ext.sellExportUsdKg})
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          {inHouseFormulaItems.length > 0 && (
+                            <optgroup label={lang === 'vi' ? 'Công thức Bảng 3 (Tự chế biến & Đóng gói)' : 'Sheet 3 Formulas (In-House Pack)'}>
+                              {inHouseFormulaItems.map((inh) => (
+                                <option key={inh.id} value={`inhouse:${inh.id}`}>
+                                  {inh.code} · {inh.productName} · {formatVnd(inh.sellPerKgVnd, lang)}/kg
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                        </select>
+                      )}
                     {items.length < 30 && (
                       <button
                         type="button"
                         onClick={() =>
                           setItems((prev) => [
                             ...prev,
-                            { productId: '', productName: '', quantityKg: 50, unitSellPrice: 0, unitCostPrice: 0 },
+                            { productId: '', productName: '', packagingSpec: '', quantityKg: 50, unitSellPrice: 0, unitCostPrice: 0 },
                           ])
                         }
                         className="text-xs font-semibold text-[#315C32] hover:underline cursor-pointer"
@@ -949,7 +1045,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
                   </div>
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {items.map((it, idx) => {
                     const linkedPrice = it.productId ? internalPrices[it.productId] : undefined;
                     const lineRevenue = (Number(it.quantityKg) || 0) * (Number(it.unitSellPrice) || 0);
@@ -958,55 +1054,96 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
                         ? ((it.unitSellPrice - it.unitCostPrice) / it.unitSellPrice) * 100
                         : 0;
                     const belowCost = it.unitSellPrice > 0 && it.unitSellPrice < it.unitCostPrice;
+                    const matchingPreset = PACKAGING_SPEC_PRESETS.find(
+                      (p) => p[lang] === it.packagingSpec || p.vi === it.packagingSpec || p.en === it.packagingSpec,
+                    );
                     return (
                       <div
                         key={idx}
-                        className="p-3 rounded-lg bg-[#FAFBF9] border border-[#E2E6DF] space-y-2"
+                        className="p-3.5 rounded-lg bg-[#FAFBF9] border border-[#E2E6DF] space-y-2.5"
                       >
-                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-                          <div className="sm:col-span-4">
-                            <label className="block text-[11px] font-semibold text-[#5A6B5C] mb-1">
-                              {lang === 'vi' ? 'Sản phẩm' : 'Product'}
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-start">
+                          <div className="sm:col-span-4 space-y-1">
+                            <label className="block text-[11px] font-semibold text-[#5A6B5C]">
+                              {lang === 'vi' ? 'Sản phẩm (Chọn hoặc nhập tay)' : 'Product (Pick or Type)'}
                             </label>
-                            {products.length > 0 ? (
+                            {products.length > 0 && (
                               <select
                                 value={it.productId}
                                 onChange={(e) => handleSelectItemProduct(idx, e.target.value)}
                                 className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white"
                               >
-                                <option value="">{lang === 'vi' ? '-- Tự nhập tên --' : '-- Custom --'}</option>
+                                <option value="">
+                                  {lang === 'vi' ? '-- Nhập tên thủ công bên dưới --' : '-- Type manually below --'}
+                                </option>
                                 {products.map((p) => (
                                   <option key={p.id} value={p.id}>
                                     {p.name}
                                   </option>
                                 ))}
                               </select>
-                            ) : null}
-                            {!it.productId && (
-                              <input
-                                type="text"
-                                required
-                                value={it.productName}
-                                onChange={(e) => updateItem(idx, { productName: e.target.value })}
-                                placeholder={lang === 'vi' ? 'Tên sản phẩm' : 'Product name'}
-                                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white"
-                              />
                             )}
+                            <input
+                              type="text"
+                              required
+                              maxLength={160}
+                              value={it.productName}
+                              onChange={(e) => updateItem(idx, { productName: e.target.value })}
+                              placeholder={lang === 'vi' ? 'Nhập tên sản phẩm...' : 'Enter product name...'}
+                              className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white focus:outline-none focus:border-[#315C32]"
+                            />
                           </div>
-                          <div className="sm:col-span-2">
+
+                          <div className="sm:col-span-3 space-y-1">
+                            <label className="block text-[11px] font-semibold text-[#5A6B5C]">
+                              {lang === 'vi' ? 'Đóng gói (g / kg / Hàng xá)' : 'Packaging (g / kg / Bulk)'}
+                            </label>
+                            <select
+                              value={matchingPreset ? matchingPreset[lang] : '__custom__'}
+                              onChange={(e) => {
+                                if (e.target.value !== '__custom__') {
+                                  updateItem(idx, { packagingSpec: e.target.value });
+                                }
+                              }}
+                              className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white"
+                            >
+                              <option value="__custom__">
+                                {lang === 'vi' ? '-- Tự nhập quy cách --' : '-- Custom spec --'}
+                              </option>
+                              {PACKAGING_SPEC_PRESETS.map((preset) => (
+                                <option key={preset.vi} value={preset[lang]}>
+                                  {preset[lang]}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              maxLength={120}
+                              value={it.packagingSpec || ''}
+                              onChange={(e) => updateItem(idx, { packagingSpec: e.target.value })}
+                              placeholder={
+                                lang === 'vi'
+                                  ? 'VD: Túi 250g, Hàng xá 10kg...'
+                                  : 'e.g. 250g pouch, 10kg bulk...'
+                              }
+                              className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white focus:outline-none focus:border-[#315C32]"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-1">
                             <label className="block text-[11px] font-semibold text-[#5A6B5C] mb-1">SL (kg)</label>
                             <input
                               type="number"
                               min={0}
-                              step="1"
+                              step="0.5"
                               value={it.quantityKg}
                               onChange={(e) => updateItem(idx, { quantityKg: Number(e.target.value) })}
-                              className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white font-mono-num"
+                              className="w-full px-2 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white font-mono-num"
                             />
                           </div>
-                          <div className="sm:col-span-3">
+                          <div className="sm:col-span-2">
                             <label className="block text-[11px] font-semibold text-[#5A6B5C] mb-1">
-                              {lang === 'vi' ? `Giá bán (${currency}/kg)` : `Sell Price (${currency}/kg)`}
+                              {lang === 'vi' ? `Giá bán (${currency})` : `Sell (${currency})`}
                             </label>
                             <input
                               type="number"
@@ -1014,28 +1151,28 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
                               step="0.01"
                               value={it.unitSellPrice}
                               onChange={(e) => updateItem(idx, { unitSellPrice: Number(e.target.value) })}
-                              className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white font-mono-num"
+                              className="w-full px-2 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white font-mono-num"
                             />
                           </div>
-                          <div className="sm:col-span-2">
-                            <label className="block text-[11px] font-semibold text-[#5A6B5C] mb-1">
-                              {lang === 'vi' ? `Giá vốn (${currency})` : `Cost (${currency})`}
-                            </label>
-                            <input
-                              type="number"
-                              min={0}
-                              step="0.01"
-                              value={it.unitCostPrice}
-                              onChange={(e) => updateItem(idx, { unitCostPrice: Number(e.target.value) })}
-                              className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white font-mono-num"
-                            />
-                          </div>
-                          <div className="sm:col-span-1 text-right">
+                          <div className="sm:col-span-2 flex items-start gap-1.5">
+                            <div className="flex-1">
+                              <label className="block text-[11px] font-semibold text-[#5A6B5C] mb-1">
+                                {lang === 'vi' ? `Giá vốn (${currency})` : `Cost (${currency})`}
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                value={it.unitCostPrice}
+                                onChange={(e) => updateItem(idx, { unitCostPrice: Number(e.target.value) })}
+                                className="w-full px-2 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white font-mono-num"
+                              />
+                            </div>
                             {items.length > 1 && (
                               <button
                                 type="button"
                                 onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
-                                className="p-1.5 text-red-700 hover:bg-red-50 rounded cursor-pointer"
+                                className="mt-5 p-1.5 text-red-700 hover:bg-red-50 rounded cursor-pointer shrink-0"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -1267,6 +1404,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
                 <tr className="bg-[#F7F8F5] border-y border-[#E2E6DF] text-xs font-semibold text-[#5A6B5C]">
                   <th className="py-2.5 px-3">#</th>
                   <th className="py-2.5 px-3">{lang === 'vi' ? 'Sản phẩm' : 'Product'}</th>
+                  <th className="py-2.5 px-3">{lang === 'vi' ? 'Quy cách đóng gói' : 'Packaging'}</th>
                   <th className="py-2.5 px-3 text-right">{lang === 'vi' ? 'Số lượng (kg)' : 'Qty (kg)'}</th>
                   <th className="py-2.5 px-3 text-right">{lang === 'vi' ? 'Đơn giá' : 'Unit Price'}</th>
                   <th className="py-2.5 px-3 text-right">{lang === 'vi' ? 'Thành tiền' : 'Amount'}</th>
@@ -1277,6 +1415,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
                   <tr key={idx}>
                     <td className="py-2.5 px-3 font-mono-num text-xs text-[#5A6B5C]">{idx + 1}</td>
                     <td className="py-2.5 px-3 font-medium text-[#172318]">{it.productName}</td>
+                    <td className="py-2.5 px-3 text-xs text-[#5A6B5C]">{it.packagingSpec || '—'}</td>
                     <td className="py-2.5 px-3 text-right font-mono-num">{formatNumber(it.quantityKg)}</td>
                     <td className="py-2.5 px-3 text-right font-mono-num">
                       {fmtMoney(it.unitSellPrice, previewQuote.currency)}

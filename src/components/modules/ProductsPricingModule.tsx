@@ -287,6 +287,7 @@ export const ProductsPricingModule: React.FC<ProductsPricingModuleProps> = ({
         {
           productId: p.id,
           productName: p.name,
+          packagingSpec: p.packagingSpec || '',
           quantityKg: pr?.moqKg && pr.moqKg > 0 ? pr.moqKg : 50,
           unitSellPrice: pr?.wholesaleTier1Vnd || 0,
           unitCostPrice: pr?.costPriceVnd || 0,

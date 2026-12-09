@@ -177,6 +177,7 @@ export interface CostingSheet {
 export interface SalesQuoteItem {
   productId: string;
   productName: string;
+  packagingSpec?: string;
   quantityKg: number;
   unitSellPrice: number;
   unitCostPrice: number;

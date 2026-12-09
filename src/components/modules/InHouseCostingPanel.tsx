@@ -518,6 +518,7 @@ export const InHouseCostingPanel: React.FC<InHouseCostingPanelProps> = ({
         {
           productId: '',
           productName: `${p.name} (${p.net}g)`,
+          packagingSpec: `Túi ${p.net}g · ${p.pcsPerCarton} túi/thùng`,
           quantityKg: Math.max(1, Number(qtyKg.toFixed(1))),
           unitSellPrice:
             forceCurrency === 'USD' ? Number(c.usdKg.toFixed(2)) : sellPerKgVnd,
@@ -1118,7 +1119,7 @@ export const InHouseCostingPanel: React.FC<InHouseCostingPanelProps> = ({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <div>
               <label className="block text-xs font-semibold text-[#172318] mb-1">
                 {lang === 'vi' ? 'Sản phẩm' : 'Product'}
@@ -1149,6 +1150,13 @@ export const InHouseCostingPanel: React.FC<InHouseCostingPanelProps> = ({
               label={lang === 'vi' ? 'Số pcs / carton' : 'Pcs / Carton'}
               value={selected.pcsPerCarton}
               onChange={(v) => setProduct(selected.id, 'pcsPerCarton', v)}
+            />
+            <NumberField
+              label={lang === 'vi' ? 'Lợi nhuận trước thuế (%)' : 'Pre-tax Profit (%)'}
+              value={selected.profitPct}
+              onChange={(v) => setProduct(selected.id, 'profitPct', v)}
+              step={0.1}
+              suffix="%"
             />
           </div>
 
@@ -1639,3 +1647,30 @@ export const InHouseCostingPanel: React.FC<InHouseCostingPanelProps> = ({
     </div>
   );
 };
+
+export interface InHouseFormulaQuoteItem {
+  id: string;
+  code: string;
+  productName: string;
+  packagingSpec: string;
+  costPerKgVnd: number;
+  sellPerKgVnd: number;
+  sellPerKgUsd: number;
+}
+
+export function getInHouseFormulaItemsFromStorage(): InHouseFormulaQuoteItem[] {
+  const state = loadInitialState();
+  return state.products.map((p) => {
+    const c = calculate(p, state.settings);
+    const scalePerKg = 1000 / Math.max(1, p.net);
+    return {
+      id: p.id,
+      code: p.code,
+      productName: `${p.name} (${p.net}g)`,
+      packagingSpec: `Túi ${p.net}g · ${p.pcsPerCarton} túi/thùng`,
+      costPerKgVnd: Math.round(c.directCost * scalePerKg),
+      sellPerKgVnd: Math.round(c.vndKg),
+      sellPerKgUsd: Number(c.usdKg.toFixed(2)),
+    };
+  });
+}

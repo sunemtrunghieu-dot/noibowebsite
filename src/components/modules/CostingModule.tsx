@@ -450,6 +450,7 @@ export const CostingModule: React.FC<CostingModuleProps> = ({
         {
           productId: linkedProd?.id || '',
           productName: itemName,
+          packagingSpec: linkedProd?.packagingSpec || '',
           quantityKg: 100,
           unitSellPrice: Math.round(calc.suggestedPreTaxPriceVnd),
           unitCostPrice: Math.round(calc.totalProductionCostVnd),
