@@ -1,0 +1,6 @@
+{
+  "name": "Cổng Quản Trị Nội Bộ - Công ty TNHH Lê Trung Thiên",
+  "description": "Cổng quản trị và điều hành nội bộ Công ty TNHH Lê Trung Thiên — sản xuất và cung cấp trái cây sấy dẻo: quản lý nguồn cung, thu mua, sản phẩm, giá nội bộ, tính giá thành, báo giá bán hàng và phân quyền nhân sự.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

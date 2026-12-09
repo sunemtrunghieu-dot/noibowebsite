@@ -1,0 +1,308 @@
+{
+  "entities": {
+    "GovernanceConfig": {
+      "title": "GovernanceConfig",
+      "description": "Primary administrator governance settings controlling root authority transfer.",
+      "type": "object",
+      "properties": {
+        "primaryAdminEmail": { "type": "string", "maxLength": 150 },
+        "primaryAdminUid": { "type": "string", "maxLength": 128 },
+        "previousAdminEmail": { "type": "string", "maxLength": 150 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["primaryAdminEmail", "updatedAt", "updatedBy"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized administrator identity with full system access.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 150 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "isPrimary": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "inviteId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "isPrimary", "active", "inviteId", "createdAt", "updatedAt"]
+    },
+    "StaffAccount": {
+      "title": "StaffAccount",
+      "description": "Internal staff or admin account with granular module permissions.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 150 },
+        "username": { "type": "string", "maxLength": 60 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "authType": { "type": "string", "enum": ["google", "internal"] },
+        "role": { "type": "string", "enum": ["admin", "staff"] },
+        "permissions": { "type": "array" },
+        "active": { "type": "boolean" },
+        "inviteId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["uid", "email", "username", "displayName", "authType", "role", "permissions", "active", "inviteId", "createdAt", "updatedAt", "createdBy"]
+    },
+    "AccountInvite": {
+      "title": "AccountInvite",
+      "description": "Pre-authorized Google account invite awaiting first sign-in activation.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 150 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "staff"] },
+        "permissions": { "type": "array" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["email", "displayName", "role", "permissions", "active", "createdAt", "updatedAt", "createdBy"]
+    },
+    "FreshSupplier": {
+      "title": "FreshSupplier",
+      "description": "Fresh fruit supply source such as orchards, cooperatives, VietGAP farms, or depots.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 160 },
+        "sourceType": { "type": "string", "enum": ["orchard", "cooperative", "vietgap_farm", "collection_depot"] },
+        "fruitTypes": { "type": "array" },
+        "province": { "type": "string", "maxLength": 80 },
+        "address": { "type": "string", "maxLength": 250 },
+        "contactPerson": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "expectedPriceVnd": { "type": "number" },
+        "monthlyCapacityKg": { "type": "number" },
+        "certification": { "type": "string", "maxLength": 100 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["name", "sourceType", "fruitTypes", "province", "address", "contactPerson", "phone", "expectedPriceVnd", "monthlyCapacityKg", "certification", "notes", "createdAt", "updatedAt", "createdBy"]
+    },
+    "ProcurementBatch": {
+      "title": "ProcurementBatch",
+      "description": "Fresh raw fruit procurement batch with weight, price, and quality notes.",
+      "type": "object",
+      "properties": {
+        "batchCode": { "type": "string", "maxLength": 50 },
+        "purchaseDate": { "type": "string", "maxLength": 20 },
+        "fruitType": { "type": "string", "maxLength": 80 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 160 },
+        "weightKg": { "type": "number" },
+        "unitPriceVnd": { "type": "number" },
+        "totalAmountVnd": { "type": "number" },
+        "qualityGrade": { "type": "string", "enum": ["A", "B", "C"] },
+        "qualityNotes": { "type": "string", "maxLength": 1000 },
+        "paymentStatus": { "type": "string", "enum": ["paid", "pending"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["batchCode", "purchaseDate", "fruitType", "supplierId", "supplierName", "weightKg", "unitPriceVnd", "totalAmountVnd", "qualityGrade", "qualityNotes", "paymentStatus", "createdAt", "updatedAt", "createdBy"]
+    },
+    "DriedProduct": {
+      "title": "DriedProduct",
+      "description": "Soft-dried fruit product catalog item (ingredients default to empty).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 160 },
+        "fruitGroup": { "type": "string", "maxLength": 80 },
+        "flavor": { "type": "string", "maxLength": 120 },
+        "shortDescription": { "type": "string", "maxLength": 400 },
+        "detailedDescription": { "type": "string", "maxLength": 3000 },
+        "ingredients": { "type": "string", "maxLength": 1000 },
+        "packagingSpec": { "type": "string", "maxLength": 300 },
+        "storageInstruction": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "isFeatured": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["name", "fruitGroup", "flavor", "shortDescription", "detailedDescription", "ingredients", "packagingSpec", "storageInstruction", "imageUrl", "isFeatured", "createdAt", "updatedAt", "createdBy"]
+    },
+    "ProductInternalPrice": {
+      "title": "ProductInternalPrice",
+      "description": "Confidential internal pricing schedule separated from general product catalog.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 160 },
+        "costPriceVnd": { "type": "number" },
+        "wholesaleTier1Vnd": { "type": "number" },
+        "wholesaleTier2Vnd": { "type": "number" },
+        "exportFobUsd": { "type": "number" },
+        "retailSuggestedVnd": { "type": "number" },
+        "moqKg": { "type": "number" },
+        "effectiveDate": { "type": "string", "maxLength": 20 },
+        "pricingNotes": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["productId", "productName", "costPriceVnd", "wholesaleTier1Vnd", "wholesaleTier2Vnd", "exportFobUsd", "retailSuggestedVnd", "moqKg", "effectiveDate", "pricingNotes", "updatedAt", "updatedBy"]
+    },
+    "CostingSheet": {
+      "title": "CostingSheet",
+      "description": "Production costing and margin pricing worksheet supporting in-house processing and external supplier sourcing.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 160 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "costingSourceMode": { "type": "string", "enum": ["in_house", "external_supplier"] },
+        "externalSupplierName": { "type": "string", "maxLength": 160 },
+        "externalPurchasePriceVnd": { "type": "number" },
+        "externalInboundFeeVnd": { "type": "number" },
+        "freshToDriedRatio": { "type": "number" },
+        "freshFruitPriceVnd": { "type": "number" },
+        "additivesCostVnd": { "type": "number" },
+        "packagingCostVnd": { "type": "number" },
+        "laborCostVnd": { "type": "number" },
+        "electricityOpsCostVnd": { "type": "number" },
+        "otherOverheadVnd": { "type": "number" },
+        "wastePercent": { "type": "number" },
+        "vatPercent": { "type": "number" },
+        "citPercent": { "type": "number" },
+        "targetMarginPercent": { "type": "number" },
+        "totalProductionCostVnd": { "type": "number" },
+        "suggestedPreTaxPriceVnd": { "type": "number" },
+        "suggestedVatPriceVnd": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["title", "productId", "costingSourceMode", "externalSupplierName", "externalPurchasePriceVnd", "externalInboundFeeVnd", "freshToDriedRatio", "freshFruitPriceVnd", "additivesCostVnd", "packagingCostVnd", "laborCostVnd", "electricityOpsCostVnd", "otherOverheadVnd", "wastePercent", "vatPercent", "citPercent", "targetMarginPercent", "totalProductionCostVnd", "suggestedPreTaxPriceVnd", "suggestedVatPriceVnd", "notes", "createdAt", "updatedAt", "createdBy"]
+    },
+    "SalesQuote": {
+      "title": "SalesQuote",
+      "description": "Wholesale or export sales quotation with profit tracking.",
+      "type": "object",
+      "properties": {
+        "quoteNumber": { "type": "string", "maxLength": 50 },
+        "quoteDate": { "type": "string", "maxLength": 20 },
+        "validUntil": { "type": "string", "maxLength": 20 },
+        "customerName": { "type": "string", "maxLength": 160 },
+        "customerType": { "type": "string", "enum": ["domestic_wholesale", "export"] },
+        "contactInfo": { "type": "string", "maxLength": 200 },
+        "currency": { "type": "string", "enum": ["VND", "USD"] },
+        "exchangeRate": { "type": "number" },
+        "items": { "type": "array" },
+        "discountAmount": { "type": "number" },
+        "shippingFee": { "type": "number" },
+        "totalRevenue": { "type": "number" },
+        "totalCost": { "type": "number" },
+        "estimatedProfit": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "sent", "confirmed", "cancelled"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["quoteNumber", "quoteDate", "validUntil", "customerName", "customerType", "contactInfo", "currency", "exchangeRate", "items", "discountAmount", "shippingFee", "totalRevenue", "totalCost", "estimatedProfit", "status", "notes", "createdAt", "updatedAt", "createdBy"]
+    },
+    "QuoteRequest": {
+      "title": "QuoteRequest",
+      "description": "Incoming customer quotation inquiry and consultation workflow.",
+      "type": "object",
+      "properties": {
+        "customerName": { "type": "string", "maxLength": 160 },
+        "companyName": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "zalo": { "type": "string", "maxLength": 60 },
+        "email": { "type": "string", "maxLength": 150 },
+        "requestedProducts": { "type": "string", "maxLength": 500 },
+        "estimatedQuantityKg": { "type": "number" },
+        "message": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["new", "consulting", "responded"] },
+        "staffNote": { "type": "string", "maxLength": 1000 },
+        "receivedDate": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["customerName", "companyName", "phone", "zalo", "email", "requestedProducts", "estimatedQuantityKg", "message", "status", "staffNote", "receivedDate", "createdAt", "updatedAt", "updatedBy"]
+    },
+    "CompanyProfile": {
+      "title": "CompanyProfile",
+      "description": "Official corporate details for Cong ty TNHH Le Trung Thien.",
+      "type": "object",
+      "properties": {
+        "companyName": { "type": "string", "maxLength": 200 },
+        "companyNameEn": { "type": "string", "maxLength": 200 },
+        "slogan": { "type": "string", "maxLength": 300 },
+        "sloganEn": { "type": "string", "maxLength": 300 },
+        "address": { "type": "string", "maxLength": 300 },
+        "addressEn": { "type": "string", "maxLength": 300 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "zalo": { "type": "string", "maxLength": 60 },
+        "email": { "type": "string", "maxLength": 150 },
+        "facebook": { "type": "string", "maxLength": 250 },
+        "workingHours": { "type": "string", "maxLength": 150 },
+        "workingHoursEn": { "type": "string", "maxLength": 150 },
+        "taxCode": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["companyName", "companyNameEn", "slogan", "sloganEn", "address", "addressEn", "phone", "zalo", "email", "facebook", "workingHours", "workingHoursEn", "taxCode", "updatedAt", "updatedBy"]
+    }
+  },
+  "firestore": {
+    "/system_config/{configId}": {
+      "schema": { "$ref": "#/entities/GovernanceConfig" },
+      "description": "Root governance configuration including primary admin email."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authorized admin records keyed by Firebase Auth UID."
+    },
+    "/staff_accounts/{uid}": {
+      "schema": { "$ref": "#/entities/StaffAccount" },
+      "description": "Authorized internal staff/admin records with module permissions."
+    },
+    "/account_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/AccountInvite" },
+      "description": "Pre-authorized Google account invitations awaiting first sign-in."
+    },
+    "/fresh_suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/FreshSupplier" },
+      "description": "Fresh fruit supply sources (orchards, cooperatives, VietGAP farms, depots)."
+    },
+    "/procurement_batches/{batchId}": {
+      "schema": { "$ref": "#/entities/ProcurementBatch" },
+      "description": "Fresh fruit procurement batches and purchase prices."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/DriedProduct" },
+      "description": "Soft-dried fruit product catalog."
+    },
+    "/product_internal_prices/{productId}": {
+      "schema": { "$ref": "#/entities/ProductInternalPrice" },
+      "description": "Confidential internal pricing table keyed by productId."
+    },
+    "/costing_sheets/{sheetId}": {
+      "schema": { "$ref": "#/entities/CostingSheet" },
+      "description": "Production costing and margin pricing calculations."
+    },
+    "/sales_quotes/{quoteId}": {
+      "schema": { "$ref": "#/entities/SalesQuote" },
+      "description": "Wholesale and export sales quotations and estimated profit."
+    },
+    "/quote_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/QuoteRequest" },
+      "description": "Customer quotation requests and consultation status."
+    },
+    "/company_profile/{profileId}": {
+      "schema": { "$ref": "#/entities/CompanyProfile" },
+      "description": "Corporate profile and contact information."
+    }
+  }
+}
