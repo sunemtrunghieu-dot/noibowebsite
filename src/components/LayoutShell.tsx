@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   Sprout,
-  Scale,
   Package,
   Calculator,
   TrendingUp,
@@ -12,12 +11,17 @@ import {
   Menu,
   X,
   Globe,
+  LayoutGrid,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { MODULE_LABELS } from '../i18n';
-import type { ModulePermission } from '../types';
+import { MODULE_LABELS, SUPPLY_PROCUREMENT_META } from '../i18n';
+import { COMPANY_LOGO_URL, type ModulePermission } from '../types';
 
-export type ActiveTab = ModulePermission | 'accounts';
+export type PortalModuleKey =
+  | 'supply_procurement'
+  | Exclude<ModulePermission, 'fresh_supply' | 'procurement'>;
+
+export type ActiveTab = 'home' | PortalModuleKey | 'accounts';
 
 interface LayoutShellProps {
   activeTab: ActiveTab;
@@ -25,9 +29,17 @@ interface LayoutShellProps {
   children: React.ReactNode;
 }
 
-const MODULE_ICONS: Record<ModulePermission, React.ComponentType<{ className?: string }>> = {
-  fresh_supply: Sprout,
-  procurement: Scale,
+export const PORTAL_NAV_ORDER: PortalModuleKey[] = [
+  'supply_procurement',
+  'products_pricing',
+  'costing',
+  'sales',
+  'quote_requests',
+  'company_info',
+];
+
+export const PORTAL_NAV_ICONS: Record<PortalModuleKey, React.ComponentType<{ className?: string }>> = {
+  supply_procurement: Sprout,
   products_pricing: Package,
   costing: Calculator,
   sales: TrendingUp,
@@ -50,14 +62,24 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({ activeTab, onSelectTab
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const visibleModules = (Object.keys(MODULE_LABELS) as ModulePermission[]).filter((m) =>
-    hasPermission(m)
-  );
+  const canViewPortalModule = (key: PortalModuleKey) =>
+    key === 'supply_procurement'
+      ? hasPermission('fresh_supply') || hasPermission('procurement')
+      : hasPermission(key);
+
+  const visibleModules = PORTAL_NAV_ORDER.filter(canViewPortalModule);
+
+  const getModuleTitle = (key: PortalModuleKey) =>
+    key === 'supply_procurement' ? SUPPLY_PROCUREMENT_META[lang] : MODULE_LABELS[key]?.[lang] || '';
 
   const activeTitle =
-    activeTab === 'accounts'
+    activeTab === 'home'
+      ? lang === 'vi'
+        ? 'Chọn phân hệ làm việc'
+        : 'Select Workspace Module'
+      : activeTab === 'accounts'
       ? t.accountMgmt
-      : MODULE_LABELS[activeTab]?.[lang] || '';
+      : getModuleTitle(activeTab);
 
   const roleText = isPrimaryAdmin
     ? t.primaryAdminBadge
@@ -83,10 +105,16 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({ activeTab, onSelectTab
         <div className="flex flex-col min-h-0 flex-1">
           {/* Brand Header */}
           <div className="px-5 py-5 border-b border-[#E2E6DF] flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-[#315C32] text-[#8DBF45] flex items-center justify-center font-display font-extrabold text-sm shrink-0">
-                LT
-              </div>
+            <button
+              type="button"
+              onClick={() => handleNavClick('home')}
+              className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
+            >
+              <img
+                src={COMPANY_LOGO_URL}
+                alt="Logo Công ty TNHH Lê Trung Thiên"
+                className="w-10 h-10 rounded-full object-cover bg-white shrink-0"
+              />
               <div className="min-w-0">
                 <div className="font-display font-bold text-sm text-[#172318] truncate">
                   {t.companyShort}
@@ -95,7 +123,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({ activeTab, onSelectTab
                   {lang === 'vi' ? 'Điều hành nội bộ' : 'Internal Portal'}
                 </div>
               </div>
-            </div>
+            </button>
             <button
               type="button"
               onClick={() => setMobileMenuOpen(false)}
@@ -108,11 +136,30 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({ activeTab, onSelectTab
 
           {/* Navigation */}
           <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+            <button
+              type="button"
+              onClick={() => handleNavClick('home')}
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left text-sm font-medium transition-colors cursor-pointer mb-2 ${
+                activeTab === 'home'
+                  ? 'bg-[#315C32] text-white'
+                  : 'text-[#172318] hover:bg-[#EEF6E2]/70 hover:text-[#315C32]'
+              }`}
+            >
+              <LayoutGrid
+                className={`w-4 h-4 shrink-0 ${
+                  activeTab === 'home' ? 'text-[#8DBF45]' : 'text-[#5A6B5C]'
+                }`}
+              />
+              <span className="truncate">
+                {lang === 'vi' ? 'Trang chủ (Chọn mục)' : 'Home (All Modules)'}
+              </span>
+            </button>
+
             <div className="px-3 pb-1.5 text-[11px] font-semibold text-[#5A6B5C]">
               {lang === 'vi' ? 'Phân hệ nghiệp vụ' : 'Operations Modules'}
             </div>
             {visibleModules.map((modKey) => {
-              const Icon = MODULE_ICONS[modKey];
+              const Icon = PORTAL_NAV_ICONS[modKey];
               const isActive = activeTab === modKey;
               return (
                 <button
@@ -126,7 +173,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({ activeTab, onSelectTab
                   }`}
                 >
                   <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#8DBF45]' : 'text-[#5A6B5C]'}`} />
-                  <span className="truncate">{MODULE_LABELS[modKey][lang]}</span>
+                  <span className="truncate">{getModuleTitle(modKey)}</span>
                 </button>
               );
             })}
@@ -198,13 +245,31 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({ activeTab, onSelectTab
               <Menu className="w-4 h-4" />
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="hidden sm:inline text-[#5A6B5C] whitespace-nowrap">{t.companyFull}</span>
+              <button
+                type="button"
+                onClick={() => handleNavClick('home')}
+                className="hidden sm:inline text-[#5A6B5C] hover:text-[#315C32] whitespace-nowrap cursor-pointer"
+              >
+                {t.companyFull}
+              </button>
               <span className="hidden sm:inline text-[#5A6B5C]" aria-hidden="true">/</span>
               <h1 className="font-display font-bold text-[#172318] truncate">{activeTitle}</h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {activeTab !== 'home' && (
+              <button
+                type="button"
+                onClick={() => handleNavClick('home')}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E2E6DF] bg-white text-xs font-semibold text-[#315C32] hover:border-[#315C32] cursor-pointer whitespace-nowrap"
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">
+                  {lang === 'vi' ? 'Tất cả mục' : 'All Modules'}
+                </span>
+              </button>
+            )}
             <div className="flex items-center gap-1 p-1 bg-[#F1F3EE] rounded-lg border border-[#E2E6DF]">
               <Globe className="w-3.5 h-3.5 text-[#5A6B5C] ml-1.5 hidden sm:block" />
               <button

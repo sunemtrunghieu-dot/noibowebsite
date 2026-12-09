@@ -89,7 +89,7 @@
     },
     "ProcurementBatch": {
       "title": "ProcurementBatch",
-      "description": "Fresh raw fruit procurement batch with weight, price, and quality notes.",
+      "description": "Fresh raw fruit procurement batch with supplier contact, location, weight, price, and quality notes.",
       "type": "object",
       "properties": {
         "batchCode": { "type": "string", "maxLength": 50 },
@@ -97,6 +97,8 @@
         "fruitType": { "type": "string", "maxLength": 80 },
         "supplierId": { "type": "string", "maxLength": 128 },
         "supplierName": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "location": { "type": "string", "maxLength": 250 },
         "weightKg": { "type": "number" },
         "unitPriceVnd": { "type": "number" },
         "totalAmountVnd": { "type": "number" },
@@ -107,7 +109,7 @@
         "updatedAt": { "type": "string", "format": "date-time" },
         "createdBy": { "type": "string", "maxLength": 128 }
       },
-      "required": ["batchCode", "purchaseDate", "fruitType", "supplierId", "supplierName", "weightKg", "unitPriceVnd", "totalAmountVnd", "qualityGrade", "qualityNotes", "paymentStatus", "createdAt", "updatedAt", "createdBy"]
+      "required": ["batchCode", "purchaseDate", "fruitType", "supplierId", "supplierName", "phone", "location", "weightKg", "unitPriceVnd", "totalAmountVnd", "qualityGrade", "qualityNotes", "paymentStatus", "createdAt", "updatedAt", "createdBy"]
     },
     "DriedProduct": {
       "title": "DriedProduct",

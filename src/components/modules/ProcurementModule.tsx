@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Plus, Search, Edit3, Trash2, Scale } from 'lucide-react';
+import { Plus, Search, Edit3, Trash2, Scale, Phone, MapPin } from 'lucide-react';
 import {
   collection,
   addDoc,
@@ -23,7 +23,17 @@ import {
   type QualityGrade,
 } from '../../types';
 
-export const ProcurementModule: React.FC = () => {
+interface ProcurementModuleProps {
+  embedded?: boolean;
+  prefillSupplier?: FreshSupplier | null;
+  onConsumePrefill?: () => void;
+}
+
+export const ProcurementModule: React.FC<ProcurementModuleProps> = ({
+  embedded = false,
+  prefillSupplier,
+  onConsumePrefill,
+}) => {
   const { lang, t, firebaseUser, hasPermission } = useApp();
   const [batches, setBatches] = useState<ProcurementBatch[]>([]);
   const [suppliers, setSuppliers] = useState<FreshSupplier[]>([]);
@@ -42,6 +52,8 @@ export const ProcurementModule: React.FC = () => {
   const [fruitType, setFruitType] = useState('');
   const [supplierId, setSupplierId] = useState('');
   const [supplierName, setSupplierName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [location, setLocation] = useState('');
   const [weightKg, setWeightKg] = useState('');
   const [unitPriceVnd, setUnitPriceVnd] = useState('');
   const [qualityGrade, setQualityGrade] = useState<QualityGrade>('A');
@@ -72,6 +84,27 @@ export const ProcurementModule: React.FC = () => {
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    if (!prefillSupplier) return;
+    setEditing(null);
+    setBatchCode(
+      `TM-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(10 + Math.random() * 89)}`
+    );
+    setPurchaseDate(new Date().toISOString().slice(0, 10));
+    setSupplierId(prefillSupplier.id);
+    setSupplierName(prefillSupplier.name);
+    setPhone(prefillSupplier.phone || '');
+    setLocation([prefillSupplier.address, prefillSupplier.province].filter(Boolean).join(', '));
+    setFruitType(prefillSupplier.fruitTypes[0] || '');
+    setWeightKg('');
+    setUnitPriceVnd(prefillSupplier.expectedPriceVnd > 0 ? String(prefillSupplier.expectedPriceVnd) : '');
+    setQualityGrade('A');
+    setQualityNotes('');
+    setPaymentStatus('pending');
+    setModalOpen(true);
+    onConsumePrefill?.();
+  }, [prefillSupplier, onConsumePrefill]);
+
   const fruitTypes = useMemo(() => {
     const set = new Set<string>();
     batches.forEach((b) => b.fruitType && set.add(b.fruitType));
@@ -85,7 +118,7 @@ export const ProcurementModule: React.FC = () => {
       if (gradeFilter !== 'all' && b.qualityGrade !== gradeFilter) return false;
       if (paymentFilter !== 'all' && b.paymentStatus !== paymentFilter) return false;
       if (q) {
-        const hay = `${b.batchCode} ${b.fruitType} ${b.supplierName} ${b.qualityNotes}`.toLowerCase();
+        const hay = `${b.batchCode} ${b.fruitType} ${b.supplierName} ${b.phone || ''} ${b.location || ''} ${b.qualityNotes}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -108,6 +141,8 @@ export const ProcurementModule: React.FC = () => {
       setFruitType(item.fruitType);
       setSupplierId(item.supplierId);
       setSupplierName(item.supplierName);
+      setPhone(item.phone || '');
+      setLocation(item.location || '');
       setWeightKg(String(item.weightKg));
       setUnitPriceVnd(String(item.unitPriceVnd));
       setQualityGrade(item.qualityGrade);
@@ -120,6 +155,8 @@ export const ProcurementModule: React.FC = () => {
       setFruitType('');
       setSupplierId('');
       setSupplierName('');
+      setPhone('');
+      setLocation('');
       setWeightKg('');
       setUnitPriceVnd('');
       setQualityGrade('A');
@@ -134,6 +171,9 @@ export const ProcurementModule: React.FC = () => {
     const found = suppliers.find((s) => s.id === id);
     if (found) {
       setSupplierName(found.name);
+      if (found.phone) setPhone(found.phone);
+      const loc = [found.address, found.province].filter(Boolean).join(', ');
+      if (loc) setLocation(loc);
       if (!fruitType && found.fruitTypes.length > 0) setFruitType(found.fruitTypes[0]);
       if (!unitPriceVnd && found.expectedPriceVnd > 0) setUnitPriceVnd(String(found.expectedPriceVnd));
     }
@@ -153,6 +193,8 @@ export const ProcurementModule: React.FC = () => {
         fruitType: fruitType.trim().slice(0, 80),
         supplierId: supplierId.slice(0, 128),
         supplierName: supplierName.trim().slice(0, FIELD_LIMITS.name),
+        phone: phone.trim().slice(0, FIELD_LIMITS.phone),
+        location: location.trim().slice(0, FIELD_LIMITS.address),
         weightKg: w,
         unitPriceVnd: p,
         totalAmountVnd: Math.round(w * p),
@@ -205,6 +247,8 @@ export const ProcurementModule: React.FC = () => {
           fruitType: 'Xoài Cát Hòa Lộc',
           supplierId: suppliers[0]?.id || '',
           supplierName: suppliers[0]?.name || 'HTX Xoài Cát Hòa Lộc Mỹ Xương',
+          phone: suppliers[0]?.phone || '0913 789 456',
+          location: suppliers[0] ? [suppliers[0].address, suppliers[0].province].filter(Boolean).join(', ') : 'Xã Mỹ Xương, Cao Lãnh, Đồng Tháp',
           weightKg: 2400,
           unitPriceVnd: 22500,
           totalAmountVnd: 54000000,
@@ -218,6 +262,8 @@ export const ProcurementModule: React.FC = () => {
           fruitType: 'Thanh long ruột đỏ',
           supplierId: suppliers[1]?.id || '',
           supplierName: suppliers[1]?.name || 'Trang trại VietGAP Thanh Long Hàm Thuận Nam',
+          phone: suppliers[1]?.phone || '0909 452 118',
+          location: suppliers[1] ? [suppliers[1].address, suppliers[1].province].filter(Boolean).join(', ') : 'Xã Hàm Mỹ, Hàm Thuận Nam, Bình Thuận',
           weightKg: 3100,
           unitPriceVnd: 14500,
           totalAmountVnd: 44950000,
@@ -231,6 +277,8 @@ export const ProcurementModule: React.FC = () => {
           fruitType: 'Dứa / Thơm Queen',
           supplierId: suppliers[2]?.id || '',
           supplierName: suppliers[2]?.name || 'Vựa Thu Mua Khóm Tân Phước',
+          phone: suppliers[2]?.phone || '0987 611 234',
+          location: suppliers[2] ? [suppliers[2].address, suppliers[2].province].filter(Boolean).join(', ') : 'TT Mỹ Phước, Tân Phước, Tiền Giang',
           weightKg: 1850,
           unitPriceVnd: 11200,
           totalAmountVnd: 20720000,
@@ -269,26 +317,44 @@ export const ProcurementModule: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="font-display text-xl font-bold text-[#172318]">
-            {lang === 'vi' ? 'Thu mua trái cây & Giá thu mua' : 'Fruit Procurement & Purchase Pricing'}
-          </h2>
-          <p className="text-sm text-[#5A6B5C] mt-0.5">
+      {embedded ? (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-sm text-[#5A6B5C]">
             {lang === 'vi'
-              ? 'Theo dõi các lô nhập nguyên liệu tươi, đơn giá thu mua và đánh giá chất lượng đầu vào.'
-              : 'Track fresh fruit intake batches, unit purchase pricing, and incoming quality notes.'}
+              ? 'Nhật ký cân nhập nguyên liệu tươi theo từng mã lô, đơn giá chốt mua, chất lượng và thanh toán.'
+              : 'Daily fresh fruit intake batch log with actual weight, unit purchase price, quality, and payment.'}
           </p>
+          <button
+            type="button"
+            onClick={() => openModal()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#315C32] text-white text-xs font-semibold hover:bg-[#244625] transition-colors whitespace-nowrap self-start sm:self-auto cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{lang === 'vi' ? 'Ghi nhận lô thu mua' : 'Log Purchase Batch'}</span>
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => openModal()}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#315C32] text-white text-xs font-semibold hover:bg-[#244625] transition-colors whitespace-nowrap self-start sm:self-auto cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{lang === 'vi' ? 'Ghi nhận lô thu mua' : 'Log Purchase Batch'}</span>
-        </button>
-      </div>
+      ) : (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="font-display text-xl font-bold text-[#172318]">
+              {lang === 'vi' ? 'Thu mua trái cây & Giá thu mua' : 'Fruit Procurement & Purchase Pricing'}
+            </h2>
+            <p className="text-sm text-[#5A6B5C] mt-0.5">
+              {lang === 'vi'
+                ? 'Theo dõi các lô nhập nguyên liệu tươi, đơn giá thu mua và đánh giá chất lượng đầu vào.'
+                : 'Track fresh fruit intake batches, unit purchase pricing, and incoming quality notes.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openModal()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#315C32] text-white text-xs font-semibold hover:bg-[#244625] transition-colors whitespace-nowrap self-start sm:self-auto cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{lang === 'vi' ? 'Ghi nhận lô thu mua' : 'Log Purchase Batch'}</span>
+          </button>
+        </div>
+      )}
 
       {/* KPI Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -388,6 +454,7 @@ export const ProcurementModule: React.FC = () => {
                 <tr className="bg-[#FAFBF9] border-b border-[#E2E6DF] text-xs font-semibold text-[#5A6B5C]">
                   <th className="py-3 px-5">{lang === 'vi' ? 'Mã lô & Ngày' : 'Batch & Date'}</th>
                   <th className="py-3 px-4">{lang === 'vi' ? 'Nguyên liệu & NCC' : 'Fruit & Supplier'}</th>
+                  <th className="py-3 px-4">{lang === 'vi' ? 'Số ĐT & Địa điểm' : 'Phone & Location'}</th>
                   <th className="py-3 px-4 text-right">{lang === 'vi' ? 'Khối lượng' : 'Weight'}</th>
                   <th className="py-3 px-4 text-right">{lang === 'vi' ? 'Đơn giá' : 'Unit Price'}</th>
                   <th className="py-3 px-4 text-right">{lang === 'vi' ? 'Thành tiền' : 'Total'}</th>
@@ -405,6 +472,22 @@ export const ProcurementModule: React.FC = () => {
                     <td className="py-3.5 px-4">
                       <div className="font-semibold text-[#172318]">{b.fruitType}</div>
                       <div className="text-xs text-[#5A6B5C]">{b.supplierName}</div>
+                    </td>
+                    <td className="py-3.5 px-4 text-xs">
+                      {b.phone ? (
+                        <div className="flex items-center gap-1.5 font-mono-num font-medium text-[#172318]">
+                          <Phone className="w-3 h-3 text-[#315C32] shrink-0" />
+                          <span>{b.phone}</span>
+                        </div>
+                      ) : (
+                        <div className="text-[#5A6B5C]">—</div>
+                      )}
+                      {b.location && (
+                        <div className="flex items-start gap-1.5 text-[#5A6B5C] mt-0.5 max-w-[210px]">
+                          <MapPin className="w-3 h-3 text-[#315C32] shrink-0 mt-0.5" />
+                          <span className="truncate" title={b.location}>{b.location}</span>
+                        </div>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 text-right font-mono-num text-[#172318] whitespace-nowrap">
                       {formatNumber(b.weightKg)} kg
@@ -561,6 +644,35 @@ export const ProcurementModule: React.FC = () => {
                     value={fruitType}
                     onChange={(e) => setFruitType(e.target.value)}
                     placeholder="Xoài Cát Hòa Lộc"
+                    className="w-full px-3 py-2 text-sm border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#315C32]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#172318] mb-1">
+                    {lang === 'vi' ? 'Số điện thoại liên hệ' : 'Phone Number'}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={FIELD_LIMITS.phone}
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder={lang === 'vi' ? 'VD: 0913 789 456' : 'e.g. 0913 789 456'}
+                    className="w-full px-3 py-2 text-sm border border-[#E2E6DF] rounded-lg font-mono-num focus:outline-none focus:border-[#315C32]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#172318] mb-1">
+                    {lang === 'vi' ? 'Địa điểm thu mua (Location)' : 'Location / Collection Area'}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={FIELD_LIMITS.address}
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    placeholder={lang === 'vi' ? 'VD: Xã Mỹ Xương, Cao Lãnh, Đồng Tháp' : 'e.g. Cao Lanh, Dong Thap'}
                     className="w-full px-3 py-2 text-sm border border-[#E2E6DF] rounded-lg focus:outline-none focus:border-[#315C32]"
                   />
                 </div>

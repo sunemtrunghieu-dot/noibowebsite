@@ -16,7 +16,9 @@ import { db, handleFirestoreError, OperationType } from '../../firebase';
 import { useApp } from '../../context/AppContext';
 import { formatVnd, formatUsd, formatNumber } from '../../i18n';
 import {
+  COMPANY_LOGO_URL,
   FIELD_LIMITS,
+  type CostingSheet,
   type DriedProduct,
   type ProductInternalPrice,
   type SalesQuote,
@@ -35,6 +37,12 @@ export interface SalesQuoteDraftInput {
   customerName: string;
   contactInfo: string;
   notes: string;
+  customerType?: 'domestic_wholesale' | 'export';
+  currency?: 'VND' | 'USD';
+  exchangeRate?: number;
+  items?: SalesQuoteItem[];
+  estimatedQuantityKg?: number;
+  requestedProductsHint?: string;
 }
 
 interface SalesModuleProps {
@@ -47,6 +55,8 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
   const [quotes, setQuotes] = useState<SalesQuote[]>([]);
   const [products, setProducts] = useState<DriedProduct[]>([]);
   const [internalPrices, setInternalPrices] = useState<Record<string, ProductInternalPrice>>({});
+  const [costingSheets, setCostingSheets] = useState<CostingSheet[]>([]);
+  const [selectedCostingId, setSelectedCostingId] = useState('');
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
 
@@ -77,10 +87,11 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [quoteSnap, prodSnap, priceSnap] = await Promise.all([
+      const [quoteSnap, prodSnap, priceSnap, sheetSnap] = await Promise.all([
         getDocs(query(collection(db, 'sales_quotes'), orderBy('quoteDate', 'desc'), limit(150))),
         getDocs(query(collection(db, 'products'), limit(100))),
         getDocs(query(collection(db, 'product_internal_prices'), limit(100))),
+        getDocs(query(collection(db, 'costing_sheets'), orderBy('updatedAt', 'desc'), limit(100))),
       ]);
       setQuotes(quoteSnap.docs.map((d) => ({ ...(d.data() as Omit<SalesQuote, 'id'>), id: d.id })));
       setProducts(prodSnap.docs.map((d) => ({ ...(d.data() as Omit<DriedProduct, 'id'>), id: d.id })));
@@ -89,6 +100,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
         pMap[d.id] = d.data() as ProductInternalPrice;
       });
       setInternalPrices(pMap);
+      setCostingSheets(sheetSnap.docs.map((d) => ({ ...(d.data() as Omit<CostingSheet, 'id'>), id: d.id })));
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'sales_quotes');
     } finally {
@@ -190,36 +202,158 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
     if (!initialDraft || loading) return;
     const today = new Date();
     const valid = new Date(today.getTime() + 14 * 86400000);
+    const nextCurr = initialDraft.currency || 'VND';
+    const nextRate = initialDraft.exchangeRate || 25400;
     setEditing(null);
     setQuoteNumber(`BG-${today.toISOString().slice(2, 7).replace('-', '')}-${Math.floor(100 + Math.random() * 899)}`);
     setQuoteDate(today.toISOString().slice(0, 10));
     setValidUntil(valid.toISOString().slice(0, 10));
     setCustomerName(initialDraft.customerName);
-    setCustomerType('domestic_wholesale');
+    setCustomerType(initialDraft.customerType || (nextCurr === 'USD' ? 'export' : 'domestic_wholesale'));
     setContactInfo(initialDraft.contactInfo);
-    setCurrency('VND');
-    setExchangeRate(25400);
-    const firstProd = products[0];
-    const firstPr = firstProd ? internalPrices[firstProd.id] : undefined;
-    setItems([
-      {
-        productId: firstProd?.id || '',
-        productName: firstProd?.name || '',
-        quantityKg: 100,
-        unitSellPrice: firstPr?.wholesaleTier1Vnd || 0,
-        unitCostPrice: firstPr?.costPriceVnd || 0,
-      },
-    ]);
+    setCurrency(nextCurr);
+    setExchangeRate(nextRate);
+    if (initialDraft.items && initialDraft.items.length > 0) {
+      setItems(initialDraft.items);
+    } else {
+      const hint = (initialDraft.requestedProductsHint || '').toLowerCase();
+      const matched =
+        (hint
+          ? products.filter(
+              (p) =>
+                hint.includes(p.name.toLowerCase()) ||
+                (p.fruitGroup && hint.includes(p.fruitGroup.toLowerCase())),
+            )
+          : []) || [];
+      const picks = matched.length > 0 ? matched : products[0] ? [products[0]] : [];
+      const qty =
+        initialDraft.estimatedQuantityKg && initialDraft.estimatedQuantityKg > 0
+          ? initialDraft.estimatedQuantityKg
+          : 100;
+      if (picks.length > 0) {
+        setItems(
+          picks.map((p) => {
+            const pr = internalPrices[p.id];
+            return {
+              productId: p.id,
+              productName: p.name,
+              quantityKg: Math.round(qty / picks.length),
+              unitSellPrice:
+                nextCurr === 'USD' ? pr?.exportFobUsd || 0 : pr?.wholesaleTier1Vnd || 0,
+              unitCostPrice:
+                nextCurr === 'USD'
+                  ? Number(((pr?.costPriceVnd || 0) / Math.max(1, nextRate)).toFixed(2))
+                  : pr?.costPriceVnd || 0,
+            };
+          }),
+        );
+      } else {
+        setItems([
+          {
+            productId: '',
+            productName: initialDraft.requestedProductsHint || '',
+            quantityKg: qty,
+            unitSellPrice: 0,
+            unitCostPrice: 0,
+          },
+        ]);
+      }
+    }
     setDiscountAmount(0);
     setShippingFee(0);
     setStatus('draft');
     setNotes(initialDraft.notes);
+    setSelectedCostingId('');
     setModalOpen(true);
     onConsumeDraft?.();
   }, [initialDraft, loading, products, internalPrices, onConsumeDraft]);
 
   const updateItem = (idx: number, patch: Partial<SalesQuoteItem>) => {
     setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
+  };
+
+  const handleCurrencyChange = (nextCurr: 'VND' | 'USD') => {
+    if (nextCurr === currency) return;
+    const rate = Math.max(1, Number(exchangeRate) || 25400);
+    setItems((prev) =>
+      prev.map((it) => {
+        if (nextCurr === 'USD') {
+          return {
+            ...it,
+            unitSellPrice: Number((it.unitSellPrice / rate).toFixed(2)),
+            unitCostPrice: Number((it.unitCostPrice / rate).toFixed(2)),
+          };
+        }
+        return {
+          ...it,
+          unitSellPrice: Math.round(it.unitSellPrice * rate),
+          unitCostPrice: Math.round(it.unitCostPrice * rate),
+        };
+      }),
+    );
+    setDiscountAmount((prev) =>
+      nextCurr === 'USD' ? Number((prev / rate).toFixed(2)) : Math.round(prev * rate),
+    );
+    setShippingFee((prev) =>
+      nextCurr === 'USD' ? Number((prev / rate).toFixed(2)) : Math.round(prev * rate),
+    );
+    setCurrency(nextCurr);
+  };
+
+  const applyPriceTier = (
+    idx: number,
+    prodId: string,
+    tier: 'tier1' | 'tier2' | 'retail' | 'export_fob',
+  ) => {
+    const pr = internalPrices[prodId];
+    if (!pr) return;
+    const rate = Math.max(1, Number(exchangeRate) || 25400);
+    let sellVnd = pr.wholesaleTier1Vnd;
+    if (tier === 'tier2') sellVnd = pr.wholesaleTier2Vnd;
+    if (tier === 'retail') sellVnd = pr.retailSuggestedVnd;
+    if (tier === 'export_fob') sellVnd = pr.exportFobUsd * rate;
+
+    const unitSellPrice =
+      currency === 'USD'
+        ? tier === 'export_fob'
+          ? pr.exportFobUsd
+          : Number((sellVnd / rate).toFixed(2))
+        : Math.round(sellVnd);
+    const unitCostPrice =
+      currency === 'USD'
+        ? Number((pr.costPriceVnd / rate).toFixed(2))
+        : Math.round(pr.costPriceVnd);
+    updateItem(idx, { unitSellPrice, unitCostPrice });
+  };
+
+  const handleImportCostingSheet = (sheetId: string) => {
+    const sheet = costingSheets.find((s) => s.id === sheetId);
+    if (!sheet) return;
+    const rate = Math.max(1, Number(exchangeRate) || 25400);
+    const linkedProd = sheet.productId ? products.find((p) => p.id === sheet.productId) : undefined;
+    const unitSellPrice =
+      currency === 'USD'
+        ? Number((sheet.suggestedPreTaxPriceVnd / rate).toFixed(2))
+        : Math.round(sheet.suggestedPreTaxPriceVnd);
+    const unitCostPrice =
+      currency === 'USD'
+        ? Number((sheet.totalProductionCostVnd / rate).toFixed(2))
+        : Math.round(sheet.totalProductionCostVnd);
+
+    const newItem: SalesQuoteItem = {
+      productId: linkedProd?.id || '',
+      productName: linkedProd?.name || sheet.title,
+      quantityKg: 100,
+      unitSellPrice,
+      unitCostPrice,
+    };
+
+    setItems((prev) => {
+      const onlyPlaceholder =
+        prev.length === 1 && prev[0].unitSellPrice === 0 && prev[0].unitCostPrice === 0;
+      return onlyPlaceholder ? [newItem] : [...prev.slice(0, 29), newItem];
+    });
+    setSelectedCostingId('');
   };
 
   const handleSelectItemProduct = (idx: number, prodId: string) => {
@@ -229,13 +363,14 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
       updateItem(idx, { productId: '' });
       return;
     }
+    const rate = Math.max(1, Number(exchangeRate) || 25400);
     const sellPrice =
       currency === 'USD'
         ? pr?.exportFobUsd || 0
         : pr?.wholesaleTier1Vnd || 0;
     const costPrice =
       currency === 'USD'
-        ? Number(((pr?.costPriceVnd || 0) / Math.max(1, exchangeRate)).toFixed(2))
+        ? Number(((pr?.costPriceVnd || 0) / rate).toFixed(2))
         : pr?.costPriceVnd || 0;
 
     updateItem(idx, {
@@ -732,7 +867,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
                   </label>
                   <select
                     value={currency}
-                    onChange={(e) => setCurrency(e.target.value as 'VND' | 'USD')}
+                    onChange={(e) => handleCurrencyChange(e.target.value as 'VND' | 'USD')}
                     className="w-full px-3 py-2 text-sm border border-[#E2E6DF] rounded-lg bg-white focus:outline-none focus:border-[#315C32]"
                   >
                     <option value="VND">VND</option>
@@ -774,111 +909,206 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
 
               {/* Line Items */}
               <div className="space-y-2.5 pt-2">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[#172318]">
                     {lang === 'vi' ? 'Chi tiết sản phẩm báo giá' : 'Quotation Line Items'}
                   </span>
-                  {items.length < 30 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setItems((prev) => [
-                          ...prev,
-                          { productId: '', productName: '', quantityKg: 50, unitSellPrice: 0, unitCostPrice: 0 },
-                        ])
-                      }
-                      className="text-xs font-semibold text-[#315C32] hover:underline cursor-pointer"
-                    >
-                      + {lang === 'vi' ? 'Thêm dòng' : 'Add Item'}
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {costingSheets.length > 0 && items.length < 30 && (
+                      <select
+                        value={selectedCostingId}
+                        onChange={(e) => handleImportCostingSheet(e.target.value)}
+                        className="px-2.5 py-1 text-xs border border-[#315C32]/40 bg-[#EEF6E2]/60 text-[#315C32] font-semibold rounded-md focus:outline-none cursor-pointer max-w-[260px]"
+                      >
+                        <option value="">
+                          {lang === 'vi'
+                            ? '+ Lấy từ Bảng tính giá thành...'
+                            : '+ Import from Costing Sheet...'}
+                        </option>
+                        {costingSheets.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.title} · {formatVnd(s.suggestedPreTaxPriceVnd, lang)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {items.length < 30 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setItems((prev) => [
+                            ...prev,
+                            { productId: '', productName: '', quantityKg: 50, unitSellPrice: 0, unitCostPrice: 0 },
+                          ])
+                        }
+                        className="text-xs font-semibold text-[#315C32] hover:underline cursor-pointer"
+                      >
+                        + {lang === 'vi' ? 'Thêm dòng' : 'Add Item'}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="space-y-2">
-                  {items.map((it, idx) => (
-                    <div
-                      key={idx}
-                      className="p-3 rounded-lg bg-[#FAFBF9] border border-[#E2E6DF] grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
-                    >
-                      <div className="sm:col-span-4">
-                        <label className="block text-[11px] font-semibold text-[#5A6B5C] mb-1">
-                          {lang === 'vi' ? 'Sản phẩm' : 'Product'}
-                        </label>
-                        {products.length > 0 ? (
-                          <select
-                            value={it.productId}
-                            onChange={(e) => handleSelectItemProduct(idx, e.target.value)}
-                            className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white"
-                          >
-                            <option value="">{lang === 'vi' ? '-- Tự nhập tên --' : '-- Custom --'}</option>
-                            {products.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                              </option>
-                            ))}
-                          </select>
-                        ) : null}
-                        {!it.productId && (
-                          <input
-                            type="text"
-                            required
-                            value={it.productName}
-                            onChange={(e) => updateItem(idx, { productName: e.target.value })}
-                            placeholder={lang === 'vi' ? 'Tên sản phẩm' : 'Product name'}
-                            className="mt-1 w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white"
-                          />
-                        )}
+                  {items.map((it, idx) => {
+                    const linkedPrice = it.productId ? internalPrices[it.productId] : undefined;
+                    const lineRevenue = (Number(it.quantityKg) || 0) * (Number(it.unitSellPrice) || 0);
+                    const lineMarginPct =
+                      it.unitSellPrice > 0
+                        ? ((it.unitSellPrice - it.unitCostPrice) / it.unitSellPrice) * 100
+                        : 0;
+                    const belowCost = it.unitSellPrice > 0 && it.unitSellPrice < it.unitCostPrice;
+                    return (
+                      <div
+                        key={idx}
+                        className="p-3 rounded-lg bg-[#FAFBF9] border border-[#E2E6DF] space-y-2"
+                      >
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                          <div className="sm:col-span-4">
+                            <label className="block text-[11px] font-semibold text-[#5A6B5C] mb-1">
+                              {lang === 'vi' ? 'Sản phẩm' : 'Product'}
+                            </label>
+                            {products.length > 0 ? (
+                              <select
+                                value={it.productId}
+                                onChange={(e) => handleSelectItemProduct(idx, e.target.value)}
+                                className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white"
+                              >
+                                <option value="">{lang === 'vi' ? '-- Tự nhập tên --' : '-- Custom --'}</option>
+                                {products.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : null}
+                            {!it.productId && (
+                              <input
+                                type="text"
+                                required
+                                value={it.productName}
+                                onChange={(e) => updateItem(idx, { productName: e.target.value })}
+                                placeholder={lang === 'vi' ? 'Tên sản phẩm' : 'Product name'}
+                                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white"
+                              />
+                            )}
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[11px] font-semibold text-[#5A6B5C] mb-1">SL (kg)</label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="1"
+                              value={it.quantityKg}
+                              onChange={(e) => updateItem(idx, { quantityKg: Number(e.target.value) })}
+                              className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white font-mono-num"
+                            />
+                          </div>
+                          <div className="sm:col-span-3">
+                            <label className="block text-[11px] font-semibold text-[#5A6B5C] mb-1">
+                              {lang === 'vi' ? `Giá bán (${currency}/kg)` : `Sell Price (${currency}/kg)`}
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={it.unitSellPrice}
+                              onChange={(e) => updateItem(idx, { unitSellPrice: Number(e.target.value) })}
+                              className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white font-mono-num"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[11px] font-semibold text-[#5A6B5C] mb-1">
+                              {lang === 'vi' ? `Giá vốn (${currency})` : `Cost (${currency})`}
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={it.unitCostPrice}
+                              onChange={(e) => updateItem(idx, { unitCostPrice: Number(e.target.value) })}
+                              className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white font-mono-num"
+                            />
+                          </div>
+                          <div className="sm:col-span-1 text-right">
+                            {items.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
+                                className="p-1.5 text-red-700 hover:bg-red-50 rounded cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+                          {linkedPrice ? (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[#5A6B5C] font-medium">
+                                {lang === 'vi' ? 'Bảng giá nội bộ:' : 'Price Tiers:'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => applyPriceTier(idx, it.productId, 'tier1')}
+                                className="px-2 py-0.5 rounded bg-white border border-[#E2E6DF] hover:border-[#315C32] text-[#172318] font-mono-num cursor-pointer"
+                              >
+                                {lang === 'vi' ? 'Sỉ C1' : 'T1'}: {formatVnd(linkedPrice.wholesaleTier1Vnd, lang)}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => applyPriceTier(idx, it.productId, 'tier2')}
+                                className="px-2 py-0.5 rounded bg-white border border-[#E2E6DF] hover:border-[#315C32] text-[#172318] font-mono-num cursor-pointer"
+                              >
+                                {lang === 'vi' ? 'Đại lý' : 'T2'}: {formatVnd(linkedPrice.wholesaleTier2Vnd, lang)}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => applyPriceTier(idx, it.productId, 'export_fob')}
+                                className="px-2 py-0.5 rounded bg-white border border-[#E2E6DF] hover:border-[#315C32] text-[#315C32] font-mono-num cursor-pointer"
+                              >
+                                FOB: {formatUsd(linkedPrice.exportFobUsd)}
+                              </button>
+                              {linkedPrice.retailSuggestedVnd > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => applyPriceTier(idx, it.productId, 'retail')}
+                                  className="px-2 py-0.5 rounded bg-white border border-[#E2E6DF] hover:border-[#315C32] text-[#5A6B5C] font-mono-num cursor-pointer"
+                                >
+                                  {lang === 'vi' ? 'Bán lẻ' : 'MSRP'}: {formatVnd(linkedPrice.retailSuggestedVnd, lang)}
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[#5A6B5C]">
+                              {lang === 'vi'
+                                ? 'Đơn giá có thể lấy trực tiếp từ Tính giá thành hoặc tự nhập.'
+                                : 'Enter unit prices manually or import from Costing.'}
+                            </span>
+                          )}
+
+                          <div className="flex items-center gap-3 font-mono-num ml-auto">
+                            <span className="text-[#5A6B5C]">
+                              {lang === 'vi' ? 'Thành tiền:' : 'Line:'}{' '}
+                              <strong className="text-[#172318]">{fmtMoney(lineRevenue, currency)}</strong>
+                            </span>
+                            <span
+                              className={`font-semibold ${
+                                belowCost ? 'text-red-700' : 'text-[#315C32]'
+                              }`}
+                            >
+                              {belowCost
+                                ? lang === 'vi'
+                                  ? `Lỗ (${formatNumber(lineMarginPct, 1)}%)`
+                                  : `Below Cost (${formatNumber(lineMarginPct, 1)}%)`
+                                : `${lang === 'vi' ? 'Biên LN' : 'Margin'}: ${formatNumber(lineMarginPct, 1)}%`}
+                            </span>
+                          </div>
+                        </div>
                       </div>
-                      <div className="sm:col-span-2">
-                        <label className="block text-[11px] font-semibold text-[#5A6B5C] mb-1">SL (kg)</label>
-                        <input
-                          type="number"
-                          min={0}
-                          step="1"
-                          value={it.quantityKg}
-                          onChange={(e) => updateItem(idx, { quantityKg: Number(e.target.value) })}
-                          className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white font-mono-num"
-                        />
-                      </div>
-                      <div className="sm:col-span-3">
-                        <label className="block text-[11px] font-semibold text-[#5A6B5C] mb-1">
-                          {lang === 'vi' ? `Giá bán (${currency}/kg)` : `Sell Price (${currency}/kg)`}
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          value={it.unitSellPrice}
-                          onChange={(e) => updateItem(idx, { unitSellPrice: Number(e.target.value) })}
-                          className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white font-mono-num"
-                        />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <label className="block text-[11px] font-semibold text-[#5A6B5C] mb-1">
-                          {lang === 'vi' ? `Giá vốn (${currency})` : `Cost (${currency})`}
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          value={it.unitCostPrice}
-                          onChange={(e) => updateItem(idx, { unitCostPrice: Number(e.target.value) })}
-                          className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-md bg-white font-mono-num"
-                        />
-                      </div>
-                      <div className="sm:col-span-1 text-right">
-                        {items.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
-                            className="p-1.5 text-red-700 hover:bg-red-50 rounded cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
@@ -992,14 +1222,21 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ initialDraft, onConsum
             </div>
 
             <div className="flex justify-between items-start border-b border-[#E2E6DF] pb-6">
-              <div>
-                <h2 className="font-display text-xl font-bold text-[#315C32]">
-                  {companyProfile?.companyName || t.companyFull}
-                </h2>
-                <div className="text-xs text-[#5A6B5C] mt-1 space-y-0.5">
-                  <div>{companyProfile?.address || 'KCN Mỹ Tho, Tiền Giang, Việt Nam'}</div>
-                  <div>
-                    {companyProfile?.phone} · {companyProfile?.email}
+              <div className="flex items-start gap-3">
+                <img
+                  src={COMPANY_LOGO_URL}
+                  alt="Logo Công ty TNHH Lê Trung Thiên"
+                  className="w-12 h-12 rounded-full object-cover bg-white shrink-0"
+                />
+                <div>
+                  <h2 className="font-display text-xl font-bold text-[#315C32]">
+                    {companyProfile?.companyName || t.companyFull}
+                  </h2>
+                  <div className="text-xs text-[#5A6B5C] mt-1 space-y-0.5">
+                    <div>{companyProfile?.address || 'KCN Mỹ Tho, Tiền Giang, Việt Nam'}</div>
+                    <div>
+                      {companyProfile?.phone} · {companyProfile?.email}
+                    </div>
                   </div>
                 </div>
               </div>

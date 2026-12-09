@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Plus, Search, Edit3, Trash2, MapPin, Phone, Sprout } from 'lucide-react';
+import { Plus, Search, Edit3, Trash2, MapPin, Phone, Sprout, Scale } from 'lucide-react';
 import {
   collection,
   addDoc,
@@ -25,7 +25,15 @@ const SOURCE_TYPE_LABELS: Record<SupplierSourceType, { vi: string; en: string }>
   collection_depot: { vi: 'Vựa thu mua', en: 'Collection Depot' },
 };
 
-export const FreshSupplyModule: React.FC = () => {
+interface FreshSupplyModuleProps {
+  embedded?: boolean;
+  onLogBatchForSupplier?: (supplier: FreshSupplier) => void;
+}
+
+export const FreshSupplyModule: React.FC<FreshSupplyModuleProps> = ({
+  embedded = false,
+  onLogBatchForSupplier,
+}) => {
   const { lang, t, firebaseUser, isAdmin } = useApp();
   const [suppliers, setSuppliers] = useState<FreshSupplier[]>([]);
   const [loading, setLoading] = useState(true);
@@ -249,26 +257,44 @@ export const FreshSupplyModule: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="font-display text-xl font-bold text-[#172318]">
-            {lang === 'vi' ? 'Nguồn cung ứng trái cây tươi' : 'Fresh Fruit Supply Sources'}
-          </h2>
-          <p className="text-sm text-[#5A6B5C] mt-0.5">
+      {embedded ? (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-sm text-[#5A6B5C]">
             {lang === 'vi'
-              ? 'Danh bạ nhà vườn, hợp tác xã, trang trại VietGAP và vựa thu mua nguyên liệu.'
+              ? 'Danh bạ nhà vườn, hợp tác xã, trang trại VietGAP và vựa cung ứng dài hạn.'
               : 'Directory of partner orchards, cooperatives, VietGAP farms, and wholesale depots.'}
           </p>
+          <button
+            type="button"
+            onClick={() => openModal()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#315C32] text-white text-xs font-semibold hover:bg-[#244625] transition-colors whitespace-nowrap self-start sm:self-auto cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{lang === 'vi' ? 'Thêm nguồn cung ứng' : t.addNew}</span>
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => openModal()}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#315C32] text-white text-xs font-semibold hover:bg-[#244625] transition-colors whitespace-nowrap self-start sm:self-auto cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{t.addNew}</span>
-        </button>
-      </div>
+      ) : (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="font-display text-xl font-bold text-[#172318]">
+              {lang === 'vi' ? 'Nguồn cung ứng trái cây tươi' : 'Fresh Fruit Supply Sources'}
+            </h2>
+            <p className="text-sm text-[#5A6B5C] mt-0.5">
+              {lang === 'vi'
+                ? 'Danh bạ nhà vườn, hợp tác xã, trang trại VietGAP và vựa thu mua nguyên liệu.'
+                : 'Directory of partner orchards, cooperatives, VietGAP farms, and wholesale depots.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openModal()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#315C32] text-white text-xs font-semibold hover:bg-[#244625] transition-colors whitespace-nowrap self-start sm:self-auto cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t.addNew}</span>
+          </button>
+        </div>
+      )}
 
       {/* Filter Bar */}
       <div className="bg-white border border-[#E2E6DF] rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -360,11 +386,16 @@ export const FreshSupplyModule: React.FC = () => {
                     </td>
                     <td className="py-3.5 px-4 text-xs">
                       <div className="flex items-center gap-1.5 font-medium text-[#172318]">
-                        <MapPin className="w-3.5 h-3.5 text-[#315C32]" />
+                        <MapPin className="w-3.5 h-3.5 text-[#315C32] shrink-0" />
                         <span>{s.province}</span>
                       </div>
+                      {s.address && (
+                        <div className="text-[#5A6B5C] mt-0.5 truncate max-w-[220px]" title={s.address}>
+                          {s.address}
+                        </div>
+                      )}
                       <div className="flex items-center gap-1.5 text-[#5A6B5C] mt-0.5 font-mono-num">
-                        <Phone className="w-3 h-3" />
+                        <Phone className="w-3 h-3 shrink-0" />
                         <span>{s.contactPerson} · {s.phone}</span>
                       </div>
                     </td>
@@ -376,6 +407,17 @@ export const FreshSupplyModule: React.FC = () => {
                     </td>
                     <td className="py-3.5 px-5 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
+                        {onLogBatchForSupplier && (
+                          <button
+                            type="button"
+                            onClick={() => onLogBatchForSupplier(s)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#315C32]/30 bg-[#EEF6E2]/60 text-[#315C32] text-xs font-semibold hover:bg-[#315C32] hover:text-white transition-colors cursor-pointer"
+                            title={lang === 'vi' ? 'Ghi nhận lô thu mua từ NCC này' : 'Log procurement batch from this supplier'}
+                          >
+                            <Scale className="w-3.5 h-3.5" />
+                            <span>{lang === 'vi' ? 'Thu mua' : 'Log Batch'}</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => openModal(s)}

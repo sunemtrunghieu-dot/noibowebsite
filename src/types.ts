@@ -99,6 +99,8 @@ export interface ProcurementBatch {
   fruitType: string;
   supplierId: string;
   supplierName: string;
+  phone?: string;
+  location?: string;
   weightKg: number;
   unitPriceVnd: number;
   totalAmountVnd: number;
@@ -265,6 +267,7 @@ export const STUDIO_IMAGE_PRESETS = [
 ] as const;
 
 export const ORCHARD_BANNER_URL = '/src/assets/images/orchard_harvest_banner_1796786542073.jpg';
+export const COMPANY_LOGO_URL = '/assets/aistudio/logo_cty_ac9227a4.jpg';
 
 export const BOOTSTRAP_PRIMARY_ADMIN_EMAIL = 'sunemtrunghieu@gmail.com';
 export const INTERNAL_EMAIL_DOMAIN = 'letrungthien.internal';

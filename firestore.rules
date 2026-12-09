@@ -157,12 +157,14 @@ service cloud.firestore {
 
     function isValidProcurementBatch(data) {
       return data.keys().hasAll(['batchCode', 'purchaseDate', 'fruitType', 'supplierId', 'supplierName', 'weightKg', 'unitPriceVnd', 'totalAmountVnd', 'qualityGrade', 'qualityNotes', 'paymentStatus', 'createdAt', 'updatedAt', 'createdBy'])
-        && data.keys().hasOnly(['batchCode', 'purchaseDate', 'fruitType', 'supplierId', 'supplierName', 'weightKg', 'unitPriceVnd', 'totalAmountVnd', 'qualityGrade', 'qualityNotes', 'paymentStatus', 'createdAt', 'updatedAt', 'createdBy'])
+        && data.keys().hasOnly(['batchCode', 'purchaseDate', 'fruitType', 'supplierId', 'supplierName', 'phone', 'location', 'weightKg', 'unitPriceVnd', 'totalAmountVnd', 'qualityGrade', 'qualityNotes', 'paymentStatus', 'createdAt', 'updatedAt', 'createdBy'])
         && data.batchCode is string && data.batchCode.size() >= 1 && data.batchCode.size() <= 50
         && data.purchaseDate is string && data.purchaseDate.size() >= 1 && data.purchaseDate.size() <= 20
         && data.fruitType is string && data.fruitType.size() >= 1 && data.fruitType.size() <= 80
         && data.supplierId is string && data.supplierId.size() <= 128
         && data.supplierName is string && data.supplierName.size() >= 1 && data.supplierName.size() <= 160
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && (!('location' in data) || (data.location is string && data.location.size() <= 250))
         && data.weightKg is number && data.weightKg >= 0
         && data.unitPriceVnd is number && data.unitPriceVnd >= 0
         && data.totalAmountVnd is number && data.totalAmountVnd >= 0
@@ -433,11 +435,13 @@ service cloud.firestore {
     }
 
     match /procurement_batches/{batchId} {
-      allow get: if isValidId(batchId) && canAccessModule('procurement');
-      allow list: if canAccessModule('procurement');
+      allow get: if isValidId(batchId) && (canAccessModule('procurement') || canAccessModule('costing'));
+      allow list: if canAccessModule('procurement') || canAccessModule('costing');
       allow create: if isValidId(batchId)
         && canAccessModule('procurement')
         && isValidProcurementBatch(incoming())
+        && ('phone' in incoming())
+        && ('location' in incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && incoming().createdBy == request.auth.uid;
@@ -447,7 +451,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().createdBy == existing().createdBy
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['batchCode', 'purchaseDate', 'fruitType', 'supplierId', 'supplierName', 'weightKg', 'unitPriceVnd', 'totalAmountVnd', 'qualityGrade', 'qualityNotes', 'paymentStatus', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['batchCode', 'purchaseDate', 'fruitType', 'supplierId', 'supplierName', 'phone', 'location', 'weightKg', 'unitPriceVnd', 'totalAmountVnd', 'qualityGrade', 'qualityNotes', 'paymentStatus', 'updatedAt']);
       allow delete: if isValidId(batchId) && canAccessModule('procurement');
     }
 
@@ -471,8 +475,8 @@ service cloud.firestore {
     }
 
     match /product_internal_prices/{productId} {
-      allow get: if isValidId(productId) && (canAccessModule('products_pricing') || canAccessModule('sales'));
-      allow list: if canAccessModule('products_pricing') || canAccessModule('sales');
+      allow get: if isValidId(productId) && (canAccessModule('products_pricing') || canAccessModule('sales') || canAccessModule('costing'));
+      allow list: if canAccessModule('products_pricing') || canAccessModule('sales') || canAccessModule('costing');
       allow create: if isValidId(productId)
         && canAccessModule('products_pricing')
         && isValidProductInternalPrice(incoming())
@@ -490,8 +494,8 @@ service cloud.firestore {
     }
 
     match /costing_sheets/{sheetId} {
-      allow get: if isValidId(sheetId) && canAccessModule('costing');
-      allow list: if canAccessModule('costing');
+      allow get: if isValidId(sheetId) && (canAccessModule('costing') || canAccessModule('sales') || canAccessModule('products_pricing'));
+      allow list: if canAccessModule('costing') || canAccessModule('sales') || canAccessModule('products_pricing');
       allow create: if isValidId(sheetId)
         && canAccessModule('costing')
         && isValidCostingSheet(incoming())

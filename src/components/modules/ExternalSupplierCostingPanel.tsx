@@ -11,10 +11,12 @@ import {
   SlidersHorizontal,
   Table2,
   Calculator,
+  Send,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatVnd } from '../../i18n';
 import type { CostingSheet } from '../../types';
+import type { SalesQuoteDraftInput } from './SalesModule';
 
 export type DeliveryTerm = 'EXW' | 'FOB';
 
@@ -342,6 +344,7 @@ interface ExternalSupplierCostingPanelProps {
   onSaveRowToFirestore?: (payload: ExternalSupplierSavePayload) => Promise<void>;
   savedExternalSheets: CostingSheet[];
   onDeleteSavedSheet: (id: string) => Promise<void>;
+  onSendToSales?: (draft: SalesQuoteDraftInput) => void;
 }
 
 interface StoredWorkbookState {
@@ -393,6 +396,7 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
   onSaveRowToFirestore,
   savedExternalSheets,
   onDeleteSavedSheet,
+  onSendToSales,
 }) => {
   const { lang } = useApp();
   const initialState = useMemo(() => loadInitialWorkbook(), []);
@@ -570,6 +574,52 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
     } finally {
       setSavingRowKey(null);
     }
+  };
+
+  const pushCalculatedRowToSales = (
+    productTitle: string,
+    partyName: string,
+    quantity: number,
+    delivery: DeliveryTerm,
+    res: ExternalCostingResult,
+    forceCurrency?: 'VND' | 'USD',
+  ) => {
+    if (!onSendToSales) return;
+    const qty = Math.max(1, safe(quantity));
+    const landedVndKg =
+      qty > 0 ? Math.round((res.costIncludingFinance * 1_000_000) / qty) : 0;
+    const exRate = Math.max(1, safe(params.exchangeRate));
+    const useCurrency: 'VND' | 'USD' =
+      forceCurrency || (delivery === 'FOB' ? 'USD' : 'VND');
+
+    const unitSellPrice =
+      useCurrency === 'USD'
+        ? Number(res.saleUsdKg.toFixed(2))
+        : Math.round(res.saleNoVatVndKg);
+    const unitCostPrice =
+      useCurrency === 'USD'
+        ? Number((landedVndKg / exRate).toFixed(2))
+        : landedVndKg;
+
+    onSendToSales({
+      customerName: partyName && partyName !== 'LTT' ? partyName : '',
+      contactInfo: '',
+      customerType: useCurrency === 'USD' ? 'export' : 'domestic_wholesale',
+      currency: useCurrency,
+      exchangeRate: exRate,
+      notes: `${
+        lang === 'vi' ? 'Từ tính giá NCC ngoài' : 'From External Costing'
+      } (${delivery}) · ${productTitle} · Chưa VAT: ${money(res.saleNoVatVndKg)} đ/kg · XK: $${res.saleUsdKg.toFixed(2)}/kg`,
+      items: [
+        {
+          productId: '',
+          productName: productTitle,
+          quantityKg: qty,
+          unitSellPrice,
+          unitCostPrice,
+        },
+      ],
+    });
   };
 
   return (
@@ -893,6 +943,28 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
                           >
                             <ArrowRight className="w-3.5 h-3.5" />
                           </button>
+                          {onSendToSales && (
+                            <button
+                              type="button"
+                              title={
+                                lang === 'vi'
+                                  ? 'Lập phiếu báo giá Sales chính thức'
+                                  : 'Create Official Sales Quote'
+                              }
+                              onClick={() =>
+                                pushCalculatedRowToSales(
+                                  x.product,
+                                  x.supplier || x.market,
+                                  x.quantity,
+                                  x.delivery || params.deliveryTerm,
+                                  x.result,
+                                )
+                              }
+                              className="p-1.5 rounded-md border border-[#315C32]/40 bg-[#EEF6E2] text-[#315C32] hover:bg-[#315C32] hover:text-white cursor-pointer"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           {onSaveRowToFirestore && (
                             <button
                               type="button"
@@ -1168,6 +1240,28 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
                         </td>
                         <td className="p-2 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
+                            {onSendToSales && (
+                              <button
+                                type="button"
+                                title={
+                                  lang === 'vi'
+                                    ? 'Lập phiếu báo giá Sales'
+                                    : 'Create Sales Quote'
+                                }
+                                onClick={() =>
+                                  pushCalculatedRowToSales(
+                                    x.product,
+                                    x.market,
+                                    x.quantity,
+                                    x.delivery || params.deliveryTerm,
+                                    x.result,
+                                  )
+                                }
+                                className="p-1.5 rounded-md border border-[#315C32]/40 bg-[#EEF6E2] text-[#315C32] hover:bg-[#315C32] hover:text-white cursor-pointer"
+                              >
+                                <Send className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             {onSaveRowToFirestore && (
                               <button
                                 type="button"
@@ -1291,6 +1385,49 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
                     {selectedDetailQuote.result.saleUsdKg.toFixed(2)}
                   </div>
                 </div>
+              </div>
+            )}
+
+            {selectedDetailQuote && onSendToSales && (
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    pushCalculatedRowToSales(
+                      selectedDetailQuote.product,
+                      selectedDetailQuote.market,
+                      selectedDetailQuote.quantity,
+                      selectedDetailQuote.delivery || params.deliveryTerm,
+                      selectedDetailQuote.result,
+                      'VND',
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#315C32] text-[#315C32] bg-white hover:bg-[#EEF6E2] text-xs font-semibold cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>
+                    {lang === 'vi' ? 'Báo giá Sales nội địa (VNĐ)' : 'Send to Sales (VND)'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    pushCalculatedRowToSales(
+                      selectedDetailQuote.product,
+                      selectedDetailQuote.market,
+                      selectedDetailQuote.quantity,
+                      selectedDetailQuote.delivery || params.deliveryTerm,
+                      selectedDetailQuote.result,
+                      'USD',
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#315C32] text-white hover:bg-[#244625] text-xs font-semibold cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>
+                    {lang === 'vi' ? 'Báo giá Sales xuất khẩu (USD)' : 'Send to Sales (USD)'}
+                  </span>
+                </button>
               </div>
             )}
 
@@ -1762,13 +1899,43 @@ export const ExternalSupplierCostingPanel: React.FC<ExternalSupplierCostingPanel
                   </div>
                   {s.notes && <div className="text-[11px] text-[#5A6B5C] truncate">{s.notes}</div>}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onDeleteSavedSheet(s.id)}
-                  className="p-1.5 rounded-lg border border-[#E2E6DF] text-[#5A6B5C] hover:text-red-700 cursor-pointer shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onSendToSales && (
+                    <button
+                      type="button"
+                      title={lang === 'vi' ? 'Lập báo giá Sales' : 'Create Sales Quote'}
+                      onClick={() =>
+                        onSendToSales({
+                          customerName: s.externalSupplierName ? '' : '',
+                          contactInfo: '',
+                          customerType: 'domestic_wholesale',
+                          currency: 'VND',
+                          notes: s.notes || s.title,
+                          items: [
+                            {
+                              productId: s.productId || '',
+                              productName: s.title,
+                              quantityKg: 100,
+                              unitSellPrice: Math.round(s.suggestedPreTaxPriceVnd),
+                              unitCostPrice: Math.round(s.totalProductionCostVnd),
+                            },
+                          ],
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#315C32]/40 bg-[#EEF6E2] text-[#315C32] hover:bg-[#315C32] hover:text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <Send className="w-3 h-3" />
+                      <span>{lang === 'vi' ? 'Báo giá' : 'Quote'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onDeleteSavedSheet(s.id)}
+                    className="p-1.5 rounded-lg border border-[#E2E6DF] text-[#5A6B5C] hover:text-red-700 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>

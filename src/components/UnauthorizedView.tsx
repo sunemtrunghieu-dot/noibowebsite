@@ -1,6 +1,7 @@
 import React from 'react';
 import { ShieldAlert, LogOut, RefreshCw, Globe } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { COMPANY_LOGO_URL } from '../types';
 
 export const UnauthorizedView: React.FC = () => {
   const { lang, setLang, t, firebaseUser, signOutUser, refreshAuthProfile } = useApp();
@@ -10,9 +11,11 @@ export const UnauthorizedView: React.FC = () => {
       <div className="max-w-lg w-full bg-white border border-[#E2E6DF] rounded-2xl p-8 space-y-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-[#315C32] text-white flex items-center justify-center font-display font-bold text-sm">
-              LT
-            </div>
+            <img
+              src={COMPANY_LOGO_URL}
+              alt="Logo Công ty TNHH Lê Trung Thiên"
+              className="w-10 h-10 rounded-full object-cover bg-white shrink-0"
+            />
             <span className="font-display font-bold text-sm text-[#172318]">{t.companyFull}</span>
           </div>
           <button

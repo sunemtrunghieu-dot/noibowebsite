@@ -9,6 +9,8 @@ import {
   Eye,
   EyeOff,
   Package,
+  Calculator,
+  Send,
 } from 'lucide-react';
 import {
   collection,
@@ -30,15 +32,27 @@ import { formatVnd, formatUsd, formatNumber } from '../../i18n';
 import {
   FIELD_LIMITS,
   STUDIO_IMAGE_PRESETS,
+  type CostingSheet,
   type DriedProduct,
   type ProductInternalPrice,
 } from '../../types';
+import type { CostingDraftInput } from './CostingModule';
+import type { SalesQuoteDraftInput } from './SalesModule';
 
-export const ProductsPricingModule: React.FC = () => {
-  const { lang, t, firebaseUser, isAdmin } = useApp();
+interface ProductsPricingModuleProps {
+  onSendToCosting?: (draft: CostingDraftInput) => void;
+  onSendToSales?: (draft: SalesQuoteDraftInput) => void;
+}
+
+export const ProductsPricingModule: React.FC<ProductsPricingModuleProps> = ({
+  onSendToCosting,
+  onSendToSales,
+}) => {
+  const { lang, t, firebaseUser, isAdmin, hasPermission } = useApp();
   const [subTab, setSubTab] = useState<'catalog' | 'internal_pricing'>('catalog');
   const [products, setProducts] = useState<DriedProduct[]>([]);
   const [internalPrices, setInternalPrices] = useState<Record<string, ProductInternalPrice>>({});
+  const [costingSheets, setCostingSheets] = useState<CostingSheet[]>([]);
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
 
@@ -77,9 +91,10 @@ export const ProductsPricingModule: React.FC = () => {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [prodSnap, priceSnap] = await Promise.all([
+      const [prodSnap, priceSnap, sheetSnap] = await Promise.all([
         getDocs(query(collection(db, 'products'), orderBy('updatedAt', 'desc'), limit(200))),
         getDocs(query(collection(db, 'product_internal_prices'), limit(200))),
+        getDocs(query(collection(db, 'costing_sheets'), orderBy('updatedAt', 'desc'), limit(100))),
       ]);
       setProducts(prodSnap.docs.map((d) => ({ ...(d.data() as Omit<DriedProduct, 'id'>), id: d.id })));
       const priceMap: Record<string, ProductInternalPrice> = {};
@@ -88,6 +103,7 @@ export const ProductsPricingModule: React.FC = () => {
         priceMap[d.id] = data;
       });
       setInternalPrices(priceMap);
+      setCostingSheets(sheetSnap.docs.map((d) => ({ ...(d.data() as Omit<CostingSheet, 'id'>), id: d.id })));
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'products');
     } finally {
@@ -238,6 +254,45 @@ export const ProductsPricingModule: React.FC = () => {
     } finally {
       setSavingPrice(false);
     }
+  };
+
+  const applyCostingSheetToPriceForm = (sheetId: string) => {
+    const s = costingSheets.find((item) => item.id === sheetId);
+    if (!s) return;
+    const costVnd = Math.round(s.totalProductionCostVnd);
+    const tier1Vnd = Math.round(s.suggestedPreTaxPriceVnd);
+    setCostPriceVnd(String(costVnd));
+    setWholesaleTier1Vnd(String(tier1Vnd));
+    if (!wholesaleTier2Vnd || Number(wholesaleTier2Vnd) === 0) {
+      setWholesaleTier2Vnd(String(Math.round(tier1Vnd * 1.08)));
+    }
+    if (!exportFobUsd || Number(exportFobUsd) === 0) {
+      setExportFobUsd((tier1Vnd / 25400).toFixed(2));
+    }
+    if (!retailSuggestedVnd || Number(retailSuggestedVnd) === 0) {
+      setRetailSuggestedVnd(String(Math.round(s.suggestedVatPriceVnd * 1.25)));
+    }
+  };
+
+  const handleQuickQuoteFromProduct = (p: DriedProduct) => {
+    if (!onSendToSales) return;
+    const pr = internalPrices[p.id];
+    onSendToSales({
+      customerName: '',
+      contactInfo: '',
+      customerType: 'domestic_wholesale',
+      currency: 'VND',
+      notes: `${lang === 'vi' ? 'Báo giá từ Danh mục sản phẩm' : 'Quote from Product Catalog'}: ${p.name}`,
+      items: [
+        {
+          productId: p.id,
+          productName: p.name,
+          quantityKg: pr?.moqKg && pr.moqKg > 0 ? pr.moqKg : 50,
+          unitSellPrice: pr?.wholesaleTier1Vnd || 0,
+          unitCostPrice: pr?.costPriceVnd || 0,
+        },
+      ],
+    });
   };
 
   const handleSeedProducts = async () => {
@@ -515,16 +570,38 @@ export const ProductsPricingModule: React.FC = () => {
                 </div>
               </div>
 
-              <div className="px-5 py-3 bg-[#FAFBF9] border-t border-[#E2E6DF] flex items-center justify-between">
-                <button
-                  type="button"
-                  onClick={() => openPriceModal(p)}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#315C32] hover:underline cursor-pointer"
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>{lang === 'vi' ? 'Thiết lập giá nội bộ' : 'Internal Pricing'}</span>
-                </button>
-                <div className="inline-flex items-center gap-1.5">
+              <div className="px-5 py-3 bg-[#FAFBF9] border-t border-[#E2E6DF] flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => openPriceModal(p)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#315C32] hover:underline cursor-pointer"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>{lang === 'vi' ? 'Giá nội bộ' : 'Internal Price'}</span>
+                  </button>
+                  {hasPermission('costing') && onSendToCosting && (
+                    <button
+                      type="button"
+                      onClick={() => onSendToCosting({ productId: p.id, title: p.name })}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#5A6B5C] hover:text-[#315C32] cursor-pointer"
+                    >
+                      <Calculator className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Tính giá thành' : 'Costing'}</span>
+                    </button>
+                  )}
+                  {hasPermission('sales') && onSendToSales && (
+                    <button
+                      type="button"
+                      onClick={() => handleQuickQuoteFromProduct(p)}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#315C32] hover:underline cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Báo giá' : 'Quote'}</span>
+                    </button>
+                  )}
+                </div>
+                <div className="inline-flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => openProductModal(p)}
@@ -606,15 +683,37 @@ export const ProductsPricingModule: React.FC = () => {
                       <td className="py-3.5 px-4 text-right font-mono-num text-[#172318] whitespace-nowrap">
                         {pr ? `${formatNumber(pr.moqKg)} kg` : '—'}
                       </td>
-                      <td className="py-3.5 px-5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => openPriceModal(p)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E6DF] text-xs font-semibold text-[#315C32] hover:bg-[#EEF6E2] cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>{t.edit}</span>
-                        </button>
+                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          {hasPermission('costing') && onSendToCosting && (
+                            <button
+                              type="button"
+                              title={lang === 'vi' ? 'Tính giá thành cho sản phẩm này' : 'Calculate Cost'}
+                              onClick={() => onSendToCosting({ productId: p.id, title: p.name })}
+                              className="p-1.5 rounded-lg border border-[#E2E6DF] text-[#5A6B5C] hover:text-[#315C32] hover:bg-[#EEF6E2] cursor-pointer"
+                            >
+                              <Calculator className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {hasPermission('sales') && onSendToSales && (
+                            <button
+                              type="button"
+                              title={lang === 'vi' ? 'Lập báo giá Sales từ giá này' : 'Create Sales Quote'}
+                              onClick={() => handleQuickQuoteFromProduct(p)}
+                              className="p-1.5 rounded-lg border border-[#315C32]/40 bg-[#EEF6E2] text-[#315C32] hover:bg-[#315C32] hover:text-white cursor-pointer"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openPriceModal(p)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E6DF] text-xs font-semibold text-[#315C32] hover:bg-[#EEF6E2] cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>{t.edit}</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -853,6 +952,33 @@ export const ProductsPricingModule: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveInternalPrice} className="space-y-4">
+              {costingSheets.length > 0 && (
+                <div className="p-3 rounded-xl bg-[#EEF6E2]/60 border border-[#8DBF45]/50 space-y-1.5">
+                  <label className="block text-[11px] font-semibold text-[#315C32]">
+                    {lang === 'vi'
+                      ? 'Liên kết nhanh: Nạp giá vốn & giá bán đề xuất từ Tính giá thành'
+                      : 'Quick Import: Pull Cost & Suggested Price from Costing'}
+                  </label>
+                  <select
+                    value=""
+                    onChange={(e) => applyCostingSheetToPriceForm(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6DF] rounded-lg bg-white focus:outline-none focus:border-[#315C32] cursor-pointer"
+                  >
+                    <option value="">
+                      {lang === 'vi'
+                        ? '-- Chọn bảng tính giá thành đã lưu --'
+                        : '-- Select saved costing sheet --'}
+                    </option>
+                    {costingSheets.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.title} · Vốn: {formatVnd(s.totalProductionCostVnd, lang)} · Đề xuất:{' '}
+                        {formatVnd(s.suggestedPreTaxPriceVnd, lang)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-[#172318] mb-1">

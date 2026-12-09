@@ -1,17 +1,24 @@
 import type { Language, ModulePermission } from './types';
 
+export const SUPPLY_PROCUREMENT_META = {
+  vi: 'Nguồn hàng & Thu mua trái cây',
+  en: 'Fresh Sourcing & Procurement',
+  descVi: 'Quản lý tập trung danh bạ nhà vườn/nguồn hàng và nhật ký lô thu mua thực tế hằng ngày.',
+  descEn: 'Unified directory of partner orchards/depots and daily fresh fruit procurement batch logs.',
+};
+
 export const MODULE_LABELS: Record<ModulePermission, { vi: string; en: string; descVi: string; descEn: string }> = {
   fresh_supply: {
-    vi: 'Nguồn cung ứng trái cây tươi',
-    en: 'Fresh Fruit Supply Sources',
-    descVi: 'Quản lý nhà vườn, hợp tác xã, trang trại VietGAP và vựa thu mua.',
-    descEn: 'Manage orchards, cooperatives, VietGAP farms, and wholesale depots.',
+    vi: 'Nguồn hàng & Thu mua — Tab 1: Danh bạ nguồn hàng',
+    en: 'Sourcing & Procurement — Tab 1: Supply Sources',
+    descVi: 'Quản lý danh bạ nhà vườn, hợp tác xã, trang trại VietGAP và vựa cung ứng.',
+    descEn: 'Manage partner orchards, cooperatives, VietGAP farms, and wholesale depots.',
   },
   procurement: {
-    vi: 'Thu mua trái cây & Giá thu mua',
-    en: 'Procurement & Purchase Pricing',
-    descVi: 'Theo dõi lô nhập nguyên liệu tươi, khối lượng, đơn giá và chất lượng.',
-    descEn: 'Track fresh raw material batches, weights, unit prices, and quality notes.',
+    vi: 'Nguồn hàng & Thu mua — Tab 2: Nhật ký lô thu mua',
+    en: 'Sourcing & Procurement — Tab 2: Purchase Batches',
+    descVi: 'Ghi nhận từng lô nhập nguyên liệu tươi, khối lượng, đơn giá, SĐT, địa điểm và thanh toán.',
+    descEn: 'Log fresh fruit intake batches, weights, unit pricing, contact, location, and payment.',
   },
   products_pricing: {
     vi: 'Sản phẩm & Giá nội bộ',

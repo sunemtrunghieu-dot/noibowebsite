@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Lock, LogIn, ShieldCheck, KeyRound, AlertCircle, Globe } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { ORCHARD_BANNER_URL } from '../types';
+import { ORCHARD_BANNER_URL, COMPANY_LOGO_URL } from '../types';
 
 export const LoginView: React.FC = () => {
   const { lang, setLang, t, signInWithGoogle, signInInternal, authError, clearAuthError } = useApp();
@@ -49,9 +49,11 @@ export const LoginView: React.FC = () => {
 
           <div className="relative z-10 p-8 lg:p-10 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-[#8DBF45] text-[#172318] flex items-center justify-center font-display font-extrabold text-lg">
-                LT
-              </div>
+              <img
+                src={COMPANY_LOGO_URL}
+                alt="Logo Công ty TNHH Lê Trung Thiên"
+                className="w-11 h-11 rounded-full object-cover bg-white p-0.5 shrink-0 shadow-xs"
+              />
               <span className="font-display font-bold text-lg tracking-tight whitespace-nowrap">
                 {t.companyFull}
               </span>
